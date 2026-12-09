@@ -1,0 +1,6 @@
+{
+  "name": "SearLok",
+  "description": "SearLok is a fast, clean, and reliable web search engine supporting Web, Images, Videos, and News search.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
