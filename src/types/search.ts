@@ -1,4 +1,4 @@
-export type SearchCategory = 'web' | 'images' | 'videos' | 'news';
+export type SearchCategory = 'all' | 'web' | 'images' | 'videos' | 'news';
 
 export type SafeSearchLevel = 'strict' | 'moderate' | 'off';
 

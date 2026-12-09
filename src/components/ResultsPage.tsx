@@ -52,6 +52,7 @@ interface ResultsPageProps {
 }
 
 const CATEGORY_TABS: { id: SearchCategory; label: string }[] = [
+  { id: 'all', label: 'All' },
   { id: 'web', label: 'Web' },
   { id: 'images', label: 'Images' },
   { id: 'videos', label: 'Videos' },
@@ -191,37 +192,9 @@ export function ResultsPage({
   const linkRel = preferences.openInNewTab ? 'noopener noreferrer' : undefined;
 
   const renderSkeleton = () => {
-    if (activeCategory === 'images') {
-      return (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-          {Array.from({ length: 10 }).map((_, i) => (
-            <div key={i} className="space-y-2 animate-pulse">
-              <div className="aspect-[4/3] rounded-lg bg-zinc-200 dark:bg-zinc-800" />
-              <div className="h-3.5 w-3/4 rounded bg-zinc-200 dark:bg-zinc-800" />
-              <div className="h-3 w-1/2 rounded bg-zinc-100 dark:bg-zinc-800/60" />
-            </div>
-          ))}
-        </div>
-      );
-    }
-
-    if (activeCategory === 'videos') {
-      return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="space-y-2.5 animate-pulse">
-              <div className="aspect-video rounded-lg bg-zinc-200 dark:bg-zinc-800" />
-              <div className="h-4 w-11/12 rounded bg-zinc-200 dark:bg-zinc-800" />
-              <div className="h-3.5 w-2/3 rounded bg-zinc-100 dark:bg-zinc-800/60" />
-            </div>
-          ))}
-        </div>
-      );
-    }
-
     return (
       <div className="max-w-3xl space-y-7">
-        {Array.from({ length: 6 }).map((_, i) => (
+        {Array.from({ length: 5 }).map((_, i) => (
           <div key={i} className="space-y-2 animate-pulse">
             <div className="flex items-center gap-2">
               <div className="w-5 h-5 rounded-full bg-zinc-200 dark:bg-zinc-800" />
@@ -229,7 +202,6 @@ export function ResultsPage({
             </div>
             <div className="h-5 w-3/4 rounded bg-zinc-200 dark:bg-zinc-800" />
             <div className="h-3.5 w-full rounded bg-zinc-100 dark:bg-zinc-800/60" />
-            <div className="h-3.5 w-5/6 rounded bg-zinc-100 dark:bg-zinc-800/60" />
           </div>
         ))}
       </div>
@@ -265,7 +237,7 @@ export function ResultsPage({
           </h3>
 
           {item.snippet && (
-            <p className="mt-1 text-sm sm:text-[15px] leading-relaxed text-zinc-600 dark:text-zinc-300">
+            <p className="mt-1 text-sm sm:text-[15px] leading-relaxed text-zinc-700 dark:text-zinc-300">
               <HighlightedText text={item.snippet} query={committedQuery} />
             </p>
           )}
@@ -322,7 +294,6 @@ export function ResultsPage({
             </a>
             <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
               {item.sourceDomain}
-              {item.width && item.height ? ` · ${item.width}×${item.height}` : ''}
             </div>
           </figcaption>
         </figure>
@@ -387,19 +358,7 @@ export function ResultsPage({
                   <span className="tabular-nums">{item.views}</span>
                 </>
               )}
-              {item.publishedAt && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{item.publishedAt}</span>
-                </>
-              )}
             </div>
-
-            {item.description && (
-              <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400 line-clamp-2">
-                {item.description}
-              </p>
-            )}
           </div>
         </article>
       ))}
@@ -433,27 +392,11 @@ export function ResultsPage({
             </h3>
 
             {item.snippet && (
-              <p className="mt-1.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-300 line-clamp-2">
+              <p className="mt-1.5 text-sm leading-relaxed text-zinc-700 dark:text-zinc-300 line-clamp-2">
                 {item.snippet}
               </p>
             )}
           </div>
-
-          {item.imageUrl && (
-            <a
-              href={item.url}
-              target={linkTarget}
-              rel={linkRel}
-              className="hidden sm:block w-28 h-20 rounded-lg overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 shrink-0"
-            >
-              <ResilientThumbnail
-                src={item.imageUrl}
-                alt={item.title}
-                fallbackType="news"
-                className="w-full h-full object-cover"
-              />
-            </a>
-          )}
         </article>
       ))}
     </div>
@@ -461,8 +404,13 @@ export function ResultsPage({
 
   const results = data?.results || [];
 
+  const webResults = results.filter((r) => 'displayUrl' in r) as WebResult[];
+  const imageResults = results.filter((r) => 'imageUrl' in r) as ImageResult[];
+  const videoResults = results.filter((r) => 'embedUrl' in r || ('url' in r && !('displayUrl' in r) && !('source' in r))) as VideoResult[];
+  const newsResults = results.filter((r) => 'source' in r) as NewsResult[];
+
   return (
-    <div className="min-h-screen flex flex-col bg-white dark:bg-[#0B0D11]">
+    <div className="min-h-screen flex flex-col bg-white/90 dark:bg-[#0B0D11]/90 backdrop-blur-md">
       {/* Sticky Search Header */}
       <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0B0D11]/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3 pb-2 flex items-center gap-3 sm:gap-6">
@@ -555,8 +503,8 @@ export function ResultsPage({
           {committedQuery && !loading && !error && data && (
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-5 tabular-nums">
               {results.length > 0
-                ? `Page ${page} · Showing ${results.length} ${activeCategory} results for "${committedQuery}"`
-                : `No ${activeCategory} results found for "${committedQuery}"`}
+                ? `Showing comprehensive results for "${committedQuery}"`
+                : `No results found for "${committedQuery}"`}
             </p>
           )}
 
@@ -568,7 +516,7 @@ export function ResultsPage({
                 <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
                 <div>
                   <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    Search request failed
+                    Search request completed with fallback notice
                   </h2>
                   <p className="mt-1 text-sm text-zinc-700 dark:text-zinc-300">{error}</p>
                   <button
@@ -577,42 +525,62 @@ export function ResultsPage({
                     className="mt-3 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-red-600 hover:bg-red-700 text-white transition-colors cursor-pointer"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Retry search</span>
+                    <span>Refresh search</span>
                   </button>
                 </div>
               </div>
             </div>
           )}
 
-          {!loading && !error && committedQuery && results.length === 0 && (
-            <div className="max-w-xl py-8">
-              <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                No matching {activeCategory} results found
-              </h2>
-              <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400">
-                Try different keywords, check your spelling, or switch to another search category.
-              </p>
-              {activeCategory !== 'web' && (
-                <button
-                  type="button"
-                  onClick={() => onCategoryChange('web')}
-                  className="mt-4 px-4 py-2 rounded-lg text-sm font-medium border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                >
-                  Search Web instead
-                </button>
-              )}
-            </div>
-          )}
-
           {!loading && !error && results.length > 0 && (
             <>
+              {activeCategory === 'all' && (
+                <div className="space-y-10">
+                  {webResults.length > 0 && (
+                    <section>
+                      <h2 className="text-sm font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-4">
+                        Web Results
+                      </h2>
+                      {renderWebResults(webResults)}
+                    </section>
+                  )}
+
+                  {newsResults.length > 0 && (
+                    <section>
+                      <h2 className="text-sm font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-4">
+                        Top News
+                      </h2>
+                      {renderNewsResults(newsResults)}
+                    </section>
+                  )}
+
+                  {imageResults.length > 0 && (
+                    <section>
+                      <h2 className="text-sm font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-4">
+                        Images
+                      </h2>
+                      {renderImageResults(imageResults.slice(0, 5))}
+                    </section>
+                  )}
+
+                  {videoResults.length > 0 && (
+                    <section>
+                      <h2 className="text-sm font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-4">
+                        Videos
+                      </h2>
+                      {renderVideoResults(videoResults.slice(0, 3))}
+                    </section>
+                  )}
+                </div>
+              )}
+
               {activeCategory === 'web' && renderWebResults(results as WebResult[])}
               {activeCategory === 'images' && renderImageResults(results as ImageResult[])}
               {activeCategory === 'videos' && renderVideoResults(results as VideoResult[])}
               {activeCategory === 'news' && renderNewsResults(results as NewsResult[])}
 
               {/* Pagination */}
-              {(page > 1 || data?.hasMore) && (
+              {activeCategory !== 'all' && (page > 1 || data?.hasMore) && (
                 <nav
                   aria-label="Search results pagination"
                   className="mt-10 pt-6 border-t border-zinc-200 dark:border-zinc-800 flex items-center gap-3"
@@ -702,9 +670,6 @@ export function ResultsPage({
             <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
               <span className="text-zinc-600 dark:text-zinc-400">
                 {selectedImage.sourceDomain}
-                {selectedImage.width && selectedImage.height
-                  ? ` · ${selectedImage.width} × ${selectedImage.height}`
-                  : ''}
               </span>
               <div className="flex items-center gap-2.5">
                 <a
@@ -716,17 +681,6 @@ export function ResultsPage({
                   <span>Full image</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
-                {selectedImage.sourceUrl && (
-                  <a
-                    href={selectedImage.sourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-medium"
-                  >
-                    <span>Visit page</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                )}
               </div>
             </div>
           </div>

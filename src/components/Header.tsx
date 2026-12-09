@@ -18,6 +18,7 @@ interface HeaderProps {
 }
 
 const CATEGORIES: { id: SearchCategory; label: string }[] = [
+  { id: 'all', label: 'All' },
   { id: 'web', label: 'Web' },
   { id: 'images', label: 'Images' },
   { id: 'videos', label: 'Videos' },
@@ -57,8 +58,8 @@ export function Header({
     <header
       className={`w-full z-30 ${
         overlayOnWallpaper
-          ? 'bg-white/75 dark:bg-[#0B0D11]/70 backdrop-blur-md border-b border-zinc-200/70 dark:border-zinc-800/70'
-          : 'bg-white dark:bg-[#0B0D11] border-b border-zinc-200 dark:border-zinc-800'
+          ? 'bg-transparent'
+          : 'bg-white/80 dark:bg-[#0B0D11]/80 backdrop-blur-md border-b border-zinc-200/50 dark:border-zinc-800/50'
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
@@ -94,7 +95,7 @@ export function Header({
           <button
             type="button"
             onClick={onOpenAccount}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-zinc-200 dark:border-zinc-700/80 bg-white/90 dark:bg-[#14171F] text-zinc-900 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-zinc-200/80 dark:border-zinc-700/80 bg-white/90 dark:bg-[#14171F]/90 text-zinc-900 dark:text-zinc-100 hover:bg-white dark:hover:bg-[#1A1F2B] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
           >
             {account ? (
               <>
@@ -127,7 +128,7 @@ export function Header({
       {mobileMenuOpen && (
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0B0D11] px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2"
+          className="md:hidden border-t border-zinc-200/50 dark:border-zinc-800/50 bg-white/95 dark:bg-[#0B0D11]/95 backdrop-blur-md px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2"
         >
           {CATEGORIES.map((cat) => (
             <button

@@ -20,6 +20,7 @@ interface HomePageProps {
 }
 
 const QUICK_CATEGORIES: { id: SearchCategory; label: string }[] = [
+  { id: 'all', label: 'All' },
   { id: 'web', label: 'Web' },
   { id: 'images', label: 'Images' },
   { id: 'videos', label: 'Videos' },
@@ -42,22 +43,19 @@ export function HomePage({
 }: HomePageProps) {
   return (
     <div className="relative min-h-screen flex flex-col overflow-x-hidden">
-      {/* Red-themed abstract wallpaper reference with readability scrim */}
-      <div className="fixed inset-0 -z-10 pointer-events-none select-none overflow-hidden">
-        <picture>
-          <source media="(max-width: 767px)" srcSet="/assets/aistudio/image_5b339f07_afb53aef.jpg" />
-          <img
-            src="/assets/aistudio/image_fce77bdc.png"
-            alt=""
-            aria-hidden="true"
-            className="w-full h-full object-cover scale-105"
-          />
-        </picture>
+      {/* Fully transparent background wallpaper fixed to viewport */}
+      <div className="fixed inset-0 -z-10 pointer-events-none select-none overflow-hidden bg-zinc-950">
+        <img
+          src="/assets/brand/searlok-wallpaper.jpg"
+          alt=""
+          aria-hidden="true"
+          className="w-full h-full object-cover opacity-90 scale-102"
+        />
         <div
           className={`absolute inset-0 transition-colors duration-200 ${
             isDark
-              ? 'bg-gradient-to-b from-[#0B0D11]/78 via-[#0B0D11]/72 to-[#0B0D11]/88'
-              : 'bg-gradient-to-b from-white/82 via-white/74 to-white/88'
+              ? 'bg-[#0B0D11]/55 backdrop-brightness-90'
+              : 'bg-white/40 backdrop-brightness-105'
           }`}
         />
       </div>
@@ -78,7 +76,7 @@ export function HomePage({
       {/* Centered Search Stage */}
       <main className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-12 sm:py-16">
         <div className="w-full max-w-2xl flex flex-col items-center">
-          <div className="mb-8 sm:mb-9">
+          <div className="mb-8 sm:mb-9 drop-shadow-md">
             <BrandLogo isDark={isDark} size="lg" />
           </div>
 
@@ -99,7 +97,7 @@ export function HomePage({
           <div
             role="tablist"
             aria-label="Search category"
-            className="mt-5 flex items-center justify-center gap-1 sm:gap-2 p-1 rounded-lg bg-white/70 dark:bg-[#14171F]/70 border border-zinc-200/80 dark:border-zinc-800/80 backdrop-blur-xs"
+            className="mt-5 flex items-center justify-center gap-1 sm:gap-2 p-1 rounded-lg bg-white/80 dark:bg-[#14171F]/80 border border-zinc-200/80 dark:border-zinc-700/80 backdrop-blur-md shadow-lg"
           >
             {QUICK_CATEGORIES.map((cat) => {
               const selected = activeCategory === cat.id;
@@ -130,10 +128,10 @@ export function HomePage({
       </main>
 
       {/* Quiet Minimal Footer */}
-      <footer className="w-full border-t border-zinc-200/70 dark:border-zinc-800/70 bg-white/70 dark:bg-[#0B0D11]/75 backdrop-blur-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-600 dark:text-zinc-400">
+      <footer className="w-full border-t border-zinc-200/40 dark:border-zinc-800/40 bg-white/50 dark:bg-[#0B0D11]/60 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-700 dark:text-zinc-300">
           <div className="flex items-center gap-2">
-            <span className="font-medium text-zinc-800 dark:text-zinc-200">SearLok</span>
+            <span className="font-medium">SearLok</span>
             <span aria-hidden="true">·</span>
             <span>Web Search Engine</span>
           </div>
