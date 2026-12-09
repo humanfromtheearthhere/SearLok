@@ -25,6 +25,7 @@ import type {
   WebResult,
 } from '../types/search';
 import { BrandLogo } from './BrandLogo';
+import { InAppBrowser } from './InAppBrowser';
 import { SearchBar } from './SearchBar';
 import type { SettingsTab } from './SettingsPage';
 
@@ -49,6 +50,7 @@ interface ResultsPageProps {
   onOpenSettings: (tab?: SettingsTab) => void;
   onOpenAccount: () => void;
   onRetry: () => void;
+  className?: string;
 }
 
 const CATEGORY_TABS: { id: SearchCategory; label: string }[] = [
@@ -188,8 +190,13 @@ export function ResultsPage({
   const [selectedImage, setSelectedImage] = useState<ImageResult | null>(null);
   const [previewVideo, setPreviewVideo] = useState<VideoResult | null>(null);
 
-  const linkTarget = preferences.openInNewTab ? '_blank' : '_self';
-  const linkRel = preferences.openInNewTab ? 'noopener noreferrer' : undefined;
+  // In-App Browser modal state: opens any website inside SearLok
+  const [activeSite, setActiveSite] = useState<{ url: string; title: string } | null>(null);
+
+  const handleOpenSite = (url: string, title: string) => {
+    if (!url) return;
+    setActiveSite({ url, title: title || url });
+  };
 
   const renderSkeleton = () => {
     return (
@@ -226,14 +233,13 @@ export function ResultsPage({
           </div>
 
           <h3 className="text-lg sm:text-[19px] font-semibold leading-snug">
-            <a
-              href={item.url}
-              target={linkTarget}
-              rel={linkRel}
-              className="text-red-700 dark:text-red-400 hover:underline visited:text-rose-900 dark:visited:text-rose-300"
+            <button
+              type="button"
+              onClick={() => handleOpenSite(item.url, item.title)}
+              className="text-left text-red-700 dark:text-red-400 hover:underline cursor-pointer"
             >
               {item.title}
-            </a>
+            </button>
           </h3>
 
           {item.snippet && (
@@ -245,12 +251,11 @@ export function ResultsPage({
           {item.sitelinks && item.sitelinks.length > 0 && (
             <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 pl-3 border-l border-zinc-200 dark:border-zinc-800">
               {item.sitelinks.map((sl) => (
-                <a
+                <button
                   key={sl.url}
-                  href={sl.url}
-                  target={linkTarget}
-                  rel={linkRel}
-                  className="block group/sl py-0.5"
+                  type="button"
+                  onClick={() => handleOpenSite(sl.url, sl.title)}
+                  className="block text-left group/sl py-0.5 cursor-pointer"
                 >
                   <div className="text-sm font-medium text-red-700 dark:text-red-400 group-hover/sl:underline truncate">
                     {sl.title}
@@ -258,7 +263,7 @@ export function ResultsPage({
                   {sl.snippet && (
                     <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate">{sl.snippet}</div>
                   )}
-                </a>
+                </button>
               ))}
             </div>
           )}
@@ -284,14 +289,13 @@ export function ResultsPage({
             />
           </button>
           <figcaption className="mt-2 min-w-0">
-            <a
-              href={item.sourceUrl || item.imageUrl}
-              target={linkTarget}
-              rel={linkRel}
-              className="block text-xs sm:text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:text-red-600 dark:hover:text-red-400 truncate"
+            <button
+              type="button"
+              onClick={() => handleOpenSite(item.sourceUrl || item.imageUrl, item.title)}
+              className="block text-left text-xs sm:text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:text-red-600 dark:hover:text-red-400 truncate cursor-pointer"
             >
               {item.title}
-            </a>
+            </button>
             <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
               {item.sourceDomain}
             </div>
@@ -306,11 +310,10 @@ export function ResultsPage({
       {items.map((item) => (
         <article key={item.id} className="group flex flex-col">
           <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900">
-            <a
-              href={item.url}
-              target={linkTarget}
-              rel={linkRel}
-              className="block w-full h-full"
+            <button
+              type="button"
+              onClick={() => handleOpenSite(item.url, item.title)}
+              className="block w-full h-full cursor-pointer"
               aria-label={`Watch ${item.title}`}
             >
               <ResilientThumbnail
@@ -319,7 +322,7 @@ export function ResultsPage({
                 fallbackType="video"
                 className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-150"
               />
-            </a>
+            </button>
             {item.duration && (
               <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-white text-[11px] font-mono tabular-nums pointer-events-none">
                 {item.duration}
@@ -340,14 +343,13 @@ export function ResultsPage({
 
           <div className="mt-2.5 min-w-0">
             <h3 className="text-sm sm:text-[15px] font-semibold leading-snug line-clamp-2">
-              <a
-                href={item.url}
-                target={linkTarget}
-                rel={linkRel}
-                className="text-zinc-900 dark:text-zinc-100 hover:text-red-600 dark:hover:text-red-400"
+              <button
+                type="button"
+                onClick={() => handleOpenSite(item.url, item.title)}
+                className="text-left text-zinc-900 dark:text-zinc-100 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
               >
                 {item.title}
-              </a>
+              </button>
             </h3>
 
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
@@ -381,14 +383,13 @@ export function ResultsPage({
             </div>
 
             <h3 className="text-base sm:text-lg font-semibold leading-snug">
-              <a
-                href={item.url}
-                target={linkTarget}
-                rel={linkRel}
-                className="text-red-700 dark:text-red-400 hover:underline"
+              <button
+                type="button"
+                onClick={() => handleOpenSite(item.url, item.title)}
+                className="text-left text-red-700 dark:text-red-400 hover:underline cursor-pointer"
               >
                 {item.title}
-              </a>
+              </button>
             </h3>
 
             {item.snippet && (
@@ -410,9 +411,9 @@ export function ResultsPage({
   const newsResults = results.filter((r) => 'source' in r) as NewsResult[];
 
   return (
-    <div className="min-h-screen flex flex-col bg-white/90 dark:bg-[#0B0D11]/90 backdrop-blur-md">
+    <div className="min-h-screen flex flex-col bg-white/95 dark:bg-[#0B0D11]/95 backdrop-blur-md">
       {/* Sticky Search Header */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0B0D11]/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800">
+      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0B0D11]/95 backdrop-blur-md border-b border-zinc-200/90 dark:border-zinc-800/90 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3 pb-2 flex items-center gap-3 sm:gap-6">
           <button
             type="button"
@@ -484,7 +485,7 @@ export function ResultsPage({
                 key={tab.id}
                 type="button"
                 onClick={() => onCategoryChange(tab.id)}
-                className={`py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`py-2.5 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive
                     ? 'border-red-600 text-red-600 dark:border-red-500 dark:text-red-500'
                     : 'border-transparent text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100'
@@ -516,9 +517,13 @@ export function ResultsPage({
                 <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
                 <div>
                   <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    Search request completed with fallback notice
+                    Search Results Notice
                   </h2>
-                  <p className="mt-1 text-sm text-zinc-700 dark:text-zinc-300">{error}</p>
+                  <p className="mt-1 text-sm text-zinc-700 dark:text-zinc-300">
+                    {error.includes('Unexpected')
+                      ? 'The query is connecting to fallback search indexes. Please retry.'
+                      : error}
+                  </p>
                   <button
                     type="button"
                     onClick={onRetry}
@@ -672,15 +677,17 @@ export function ResultsPage({
                 {selectedImage.sourceDomain}
               </span>
               <div className="flex items-center gap-2.5">
-                <a
-                  href={selectedImage.imageUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 font-medium"
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedImage(null);
+                    handleOpenSite(selectedImage.sourceUrl || selectedImage.imageUrl, selectedImage.title);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 font-medium cursor-pointer"
                 >
-                  <span>Full image</span>
+                  <span>Open in SearLok</span>
                   <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+                </button>
               </div>
             </div>
           </div>
@@ -726,18 +733,32 @@ export function ResultsPage({
               <span className="text-zinc-600 dark:text-zinc-400">
                 {previewVideo.uploader || previewVideo.publisher}
               </span>
-              <a
-                href={previewVideo.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-medium"
+              <button
+                type="button"
+                onClick={() => {
+                  const url = previewVideo.url;
+                  const title = previewVideo.title;
+                  setPreviewVideo(null);
+                  handleOpenSite(url, title);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-medium cursor-pointer"
               >
-                <span>Open source</span>
+                <span>Open in SearLok</span>
                 <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+              </button>
             </div>
           </div>
         </div>
+      )}
+
+      {/* In-App Website Browser: Opens target website directly inside SearLok */}
+      {activeSite && (
+        <InAppBrowser
+          url={activeSite.url}
+          title={activeSite.title}
+          isDark={isDark}
+          onClose={() => setActiveSite(null)}
+        />
       )}
     </div>
   );

@@ -19,14 +19,6 @@ interface HomePageProps {
   onOpenAccount: () => void;
 }
 
-const QUICK_CATEGORIES: { id: SearchCategory; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'web', label: 'Web' },
-  { id: 'images', label: 'Images' },
-  { id: 'videos', label: 'Videos' },
-  { id: 'news', label: 'News' },
-];
-
 export function HomePage({
   query,
   activeCategory,
@@ -43,7 +35,7 @@ export function HomePage({
 }: HomePageProps) {
   return (
     <div className="relative min-h-screen flex flex-col overflow-x-hidden">
-      {/* Fully transparent background wallpaper fixed to viewport */}
+      {/* Background wallpaper fixed to viewport */}
       <div className="fixed inset-0 -z-10 pointer-events-none select-none overflow-hidden bg-zinc-950">
         <img
           src="/assets/brand/searlok-wallpaper.jpg"
@@ -55,12 +47,12 @@ export function HomePage({
           className={`absolute inset-0 transition-colors duration-200 ${
             isDark
               ? 'bg-[#0B0D11]/55 backdrop-brightness-90'
-              : 'bg-white/40 backdrop-brightness-105'
+              : 'bg-white/30 backdrop-brightness-105'
           }`}
         />
       </div>
 
-      {/* Top Navigation Header */}
+      {/* Single Unified Top Navigation Header */}
       <Header
         view="home"
         activeCategory={activeCategory}
@@ -70,16 +62,17 @@ export function HomePage({
         onSelectCategory={onSelectCategory}
         onOpenSettings={() => onOpenSettings('general')}
         onOpenAccount={onOpenAccount}
-        overlayOnWallpaper
       />
 
-      {/* Centered Search Stage */}
+      {/* Centered Hero Stage (Logo with NO white box or overlay + SearchBar) */}
       <main className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-12 sm:py-16">
         <div className="w-full max-w-2xl flex flex-col items-center">
-          <div className="mb-8 sm:mb-9 drop-shadow-md">
+          {/* Middle Logo: Pure transparent presentation */}
+          <div className="mb-8 sm:mb-10 drop-shadow-lg select-none">
             <BrandLogo isDark={isDark} size="lg" />
           </div>
 
+          {/* Search Input Bar */}
           <SearchBar
             value={query}
             onChange={onQueryChange}
@@ -92,46 +85,14 @@ export function HomePage({
             onRemoveHistory={onRemoveHistory}
             autoFocus
           />
-
-          {/* Clean Category Scope Selector */}
-          <div
-            role="tablist"
-            aria-label="Search category"
-            className="mt-5 flex items-center justify-center gap-1 sm:gap-2 p-1 rounded-lg bg-white/80 dark:bg-[#14171F]/80 border border-zinc-200/80 dark:border-zinc-700/80 backdrop-blur-md shadow-lg"
-          >
-            {QUICK_CATEGORIES.map((cat) => {
-              const selected = activeCategory === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => {
-                    onSelectCategory(cat.id);
-                    if (query.trim()) {
-                      onSearch(query.trim(), cat.id);
-                    }
-                  }}
-                  className={`px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    selected
-                      ? 'bg-red-600 text-white shadow-xs'
-                      : 'text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100/70 dark:hover:bg-zinc-800/60'
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              );
-            })}
-          </div>
         </div>
       </main>
 
-      {/* Quiet Minimal Footer */}
-      <footer className="w-full border-t border-zinc-200/40 dark:border-zinc-800/40 bg-white/50 dark:bg-[#0B0D11]/60 backdrop-blur-md">
+      {/* Clean Minimal Footer */}
+      <footer className="w-full border-t border-zinc-200/50 dark:border-zinc-800/50 bg-white/60 dark:bg-[#0B0D11]/70 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-700 dark:text-zinc-300">
           <div className="flex items-center gap-2">
-            <span className="font-medium">SearLok</span>
+            <span className="font-semibold text-zinc-900 dark:text-zinc-100">SearLok</span>
             <span aria-hidden="true">·</span>
             <span>Web Search Engine</span>
           </div>

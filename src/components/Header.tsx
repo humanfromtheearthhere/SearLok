@@ -1,4 +1,4 @@
-import { Menu, User, X } from 'lucide-react';
+import { Menu, Settings, User, X } from 'lucide-react';
 import { useState } from 'react';
 import type { LocalAccount, SearchCategory } from '../types/search';
 import { BrandLogo } from './BrandLogo';
@@ -14,7 +14,6 @@ interface HeaderProps {
   onSelectCategory: (category: SearchCategory) => void;
   onOpenSettings: () => void;
   onOpenAccount: () => void;
-  overlayOnWallpaper?: boolean;
 }
 
 const CATEGORIES: { id: SearchCategory; label: string }[] = [
@@ -34,75 +33,72 @@ export function Header({
   onSelectCategory,
   onOpenSettings,
   onOpenAccount,
-  overlayOnWallpaper = false,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const navLinkBase =
-    'text-sm font-medium whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer';
-
-  const getCategoryClass = (cat: SearchCategory) => {
-    const isActive = view === 'results' && activeCategory === cat;
-    if (isActive) {
-      return `${navLinkBase} text-red-600 dark:text-red-500 border-red-600 dark:border-red-500`;
-    }
-    return `${navLinkBase} border-transparent text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white`;
-  };
-
-  const settingsClass =
-    view === 'settings'
-      ? `${navLinkBase} text-red-600 dark:text-red-500 border-red-600 dark:border-red-500`
-      : `${navLinkBase} border-transparent text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white`;
-
   return (
-    <header
-      className={`w-full z-30 ${
-        overlayOnWallpaper
-          ? 'bg-transparent'
-          : 'bg-white/80 dark:bg-[#0B0D11]/80 backdrop-blur-md border-b border-zinc-200/50 dark:border-zinc-800/50'
-      }`}
-    >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
-        {/* Zone 1: SearLok Logo */}
+    <header className="sticky top-0 z-30 w-full bg-white/95 dark:bg-[#11141C]/95 backdrop-blur-md border-b border-zinc-200/90 dark:border-zinc-800/90 shadow-xs">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4">
+        {/* Left Zone: SearLok Brand */}
         <button
           type="button"
           onClick={onGoHome}
           aria-label="SearLok Home"
-          className="flex items-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 rounded-md py-1 cursor-pointer"
+          className="flex items-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 rounded-md py-1 cursor-pointer hover:opacity-90 transition-opacity"
         >
           <BrandLogo isDark={isDark} size="sm" />
         </button>
 
-        {/* Zone 2: Navigation Links */}
-        <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-7">
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => onSelectCategory(cat.id)}
-              className={getCategoryClass(cat.id)}
-            >
-              {cat.label}
-            </button>
-          ))}
-          <button type="button" onClick={onOpenSettings} className={settingsClass}>
-            Settings
+        {/* Center Zone: Unified Navigation Strip (All, Web, Images, Videos, News, Settings) */}
+        <nav
+          aria-label="Primary navigation"
+          className="hidden md:flex items-center gap-1 lg:gap-2 px-2 py-1 rounded-xl bg-zinc-100/80 dark:bg-zinc-800/60 border border-zinc-200/60 dark:border-zinc-700/60"
+        >
+          {CATEGORIES.map((cat) => {
+            const isActive = activeCategory === cat.id && view !== 'settings';
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                  isActive
+                    ? 'bg-red-600 text-white shadow-xs'
+                    : 'text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-white/60 dark:hover:bg-zinc-700/60'
+                }`}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap cursor-pointer ${
+              view === 'settings'
+                ? 'bg-red-600 text-white shadow-xs'
+                : 'text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-white/60 dark:hover:bg-zinc-700/60'
+            }`}
+          >
+            <Settings className="w-3.5 h-3.5" />
+            <span>Settings</span>
           </button>
         </nav>
 
-        {/* Zone 3: Account / Sign in + Mobile Toggle */}
+        {/* Right Zone: Account / Sign In */}
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onOpenAccount}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-zinc-200/80 dark:border-zinc-700/80 bg-white/90 dark:bg-[#14171F]/90 text-zinc-900 dark:text-zinc-100 hover:bg-white dark:hover:bg-[#1A1F2B] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+            className="inline-flex items-center gap-2 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold border border-zinc-200/90 dark:border-zinc-700/90 bg-zinc-50 hover:bg-zinc-100 dark:bg-[#1A1F2B] dark:hover:bg-[#232938] text-zinc-900 dark:text-zinc-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
           >
             {account ? (
               <>
-                <span className="w-5 h-5 rounded-full bg-red-600 text-white text-[11px] font-semibold flex items-center justify-center uppercase">
+                <span className="w-5 h-5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center uppercase">
                   {account.name.charAt(0)}
                 </span>
-                <span className="max-w-[110px] truncate">{account.name}</span>
+                <span className="max-w-[100px] truncate">{account.name}</span>
               </>
             ) : (
               <>
@@ -112,12 +108,13 @@ export function Header({
             )}
           </button>
 
+          {/* Mobile Menu Button */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            aria-label={mobileMenuOpen ? 'Close menu' : 'Open navigation menu'}
+            aria-label={mobileMenuOpen ? 'Close navigation' : 'Open navigation'}
             aria-expanded={mobileMenuOpen}
-            className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+            className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -128,30 +125,42 @@ export function Header({
       {mobileMenuOpen && (
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden border-t border-zinc-200/50 dark:border-zinc-800/50 bg-white/95 dark:bg-[#0B0D11]/95 backdrop-blur-md px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2"
+          className="md:hidden border-t border-zinc-200/80 dark:border-zinc-800/80 bg-white/98 dark:bg-[#11141C]/98 backdrop-blur-md px-4 py-3 flex flex-wrap items-center gap-2"
         >
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => {
-                onSelectCategory(cat.id);
-                setMobileMenuOpen(false);
-              }}
-              className={getCategoryClass(cat.id)}
-            >
-              {cat.label}
-            </button>
-          ))}
+          {CATEGORIES.map((cat) => {
+            const isActive = activeCategory === cat.id && view !== 'settings';
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => {
+                  onSelectCategory(cat.id);
+                  setMobileMenuOpen(false);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  isActive
+                    ? 'bg-red-600 text-white shadow-xs'
+                    : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
+                }`}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
           <button
             type="button"
             onClick={() => {
               onOpenSettings();
               setMobileMenuOpen(false);
             }}
-            className={settingsClass}
+            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              view === 'settings'
+                ? 'bg-red-600 text-white shadow-xs'
+                : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
+            }`}
           >
-            Settings
+            <Settings className="w-3 h-3" />
+            <span>Settings</span>
           </button>
         </nav>
       )}

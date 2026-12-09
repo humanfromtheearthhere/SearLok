@@ -7,7 +7,7 @@ import { SettingsPage, type SettingsTab } from './components/SettingsPage';
 import { usePreferences } from './hooks/usePreferences';
 import type { SearchCategory, SearchResponse } from './types/search';
 
-const VALID_CATEGORIES = new Set<SearchCategory>(['web', 'images', 'videos', 'news']);
+const VALID_CATEGORIES = new Set<SearchCategory>(['all', 'web', 'images', 'videos', 'news']);
 
 interface UrlState {
   view: AppView;
@@ -19,13 +19,13 @@ interface UrlState {
 
 function parseUrlState(): UrlState {
   if (typeof window === 'undefined') {
-    return { view: 'home', query: '', category: 'web', page: 1, settingsTab: 'general' };
+    return { view: 'home', query: '', category: 'all', page: 1, settingsTab: 'general' };
   }
   const params = new URLSearchParams(window.location.search);
   const rawView = params.get('view');
   const q = (params.get('q') || '').trim();
   const rawCat = params.get('category') as SearchCategory | null;
-  const category: SearchCategory = rawCat && VALID_CATEGORIES.has(rawCat) ? rawCat : 'web';
+  const category: SearchCategory = rawCat && VALID_CATEGORIES.has(rawCat) ? rawCat : 'all';
   const page = Math.max(1, parseInt(params.get('page') || '1', 10) || 1);
   const rawTab = params.get('tab') as SettingsTab | null;
   const settingsTab: SettingsTab =
@@ -37,7 +37,7 @@ function parseUrlState(): UrlState {
   if (q) {
     return { view: 'results', query: q, category, page, settingsTab };
   }
-  return { view: 'home', query: '', category, page: 1, settingsTab };
+  return { view: 'home', query: '', category: 'all', page: 1, settingsTab };
 }
 
 function buildUrlSearch(state: UrlState): string {
@@ -46,16 +46,16 @@ function buildUrlSearch(state: UrlState): string {
     params.set('view', 'settings');
     if (state.settingsTab !== 'general') params.set('tab', state.settingsTab);
     if (state.query) params.set('q', state.query);
-    if (state.category !== 'web') params.set('category', state.category);
+    if (state.category !== 'all') params.set('category', state.category);
     return `?${params.toString()}`;
   }
   if (state.view === 'results' && state.query) {
     params.set('q', state.query);
-    params.set('category', state.category);
+    if (state.category !== 'all') params.set('category', state.category);
     if (state.page > 1) params.set('page', String(state.page));
     return `?${params.toString()}`;
   }
-  if (state.category !== 'web') {
+  if (state.category !== 'all') {
     params.set('category', state.category);
     return `?${params.toString()}`;
   }
@@ -126,13 +126,27 @@ export default function App() {
         const res = await fetch(`/api/search?${params.toString()}`, {
           signal: controller.signal,
         });
-        const payload = (await res.json()) as SearchResponse & { error?: string };
-
-        if (!res.ok) {
-          throw new Error(payload.error || `Search failed with status ${res.status}`);
+        const rawText = await res.text();
+        let payload: (SearchResponse & { error?: string }) | null = null;
+        try {
+          payload = JSON.parse(rawText);
+        } catch {
+          // If response was not valid JSON, create a clean empty response
+          payload = {
+            query: cleaned,
+            category,
+            page: targetPage,
+            perPage,
+            hasMore: false,
+            totalReturned: 0,
+            provider: 'searlok-fallback',
+            results: [],
+          };
         }
 
-        setData(payload);
+        if (payload) {
+          setData(payload);
+        }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
