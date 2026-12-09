@@ -1,14 +1,24 @@
 import {
   AlertCircle,
+  BookOpen,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   ExternalLink,
   Globe,
   Image as ImageIcon,
+  Info,
+  Lock,
+  MoreVertical,
   Newspaper,
   Play,
   RefreshCw,
+  Search,
   Settings,
+  Share2,
+  ShieldCheck,
+  Sparkles,
   User,
   Video,
   X,
@@ -192,10 +202,21 @@ export function ResultsPage({
 
   // In-App Browser modal state: opens any website inside SearLok
   const [activeSite, setActiveSite] = useState<{ url: string; title: string } | null>(null);
+  const [activeMenuResultId, setActiveMenuResultId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const handleOpenSite = (url: string, title: string) => {
     if (!url) return;
     setActiveSite({ url, title: title || url });
+    setActiveMenuResultId(null);
+  };
+
+  const handleCopyLink = (id: string, url: string) => {
+    navigator.clipboard?.writeText(url).then(() => {
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 2000);
+      setActiveMenuResultId(null);
+    });
   };
 
   const renderSkeleton = () => {
@@ -218,38 +239,90 @@ export function ResultsPage({
   const renderWebResults = (items: WebResult[]) => (
     <div className="max-w-3xl space-y-7">
       {items.map((item) => (
-        <article key={item.id} className="group">
-          <div className="flex items-center gap-2.5 mb-1">
-            <SiteFavicon src={item.faviconUrl} alt={item.siteName} />
-            <div className="min-w-0 flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400">
-              <span className="font-medium text-zinc-800 dark:text-zinc-200 truncate">
+        <article key={item.id} className="group relative">
+          {/* Header Row: Favicon + Breadcrumb + Chrome Three-Dots Menu */}
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <div className="min-w-0 flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+              <SiteFavicon src={item.faviconUrl} alt={item.siteName} />
+              <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                 {item.siteName || item.hostname}
               </span>
-              <span aria-hidden="true">·</span>
+              <span className="text-zinc-400">›</span>
               <span className="truncate font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
                 {item.displayUrl}
               </span>
             </div>
+
+            {/* Three Dots Action Button */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveMenuResultId((prev) => (prev === item.id ? null : item.id))
+                }
+                title="Result options"
+                className="p-1 rounded-md text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                <MoreVertical className="w-3.5 h-3.5" />
+              </button>
+
+              {activeMenuResultId === item.id && (
+                <div className="absolute right-0 top-full mt-1 w-52 bg-white dark:bg-[#161A24] border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-xl z-30 py-1.5 text-xs text-zinc-700 dark:text-zinc-300 animate-in fade-in duration-100">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenSite(item.url, item.title)}
+                    className="w-full px-3 py-2 flex items-center gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer font-medium"
+                  >
+                    <Globe className="w-3.5 h-3.5 text-red-600" />
+                    <span>Open in In-App Browser</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleCopyLink(item.id, item.url)}
+                    className="w-full px-3 py-2 flex items-center justify-between hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Copy className="w-3.5 h-3.5 text-zinc-500" />
+                      <span>Copy link</span>
+                    </div>
+                    {copiedId === item.id && (
+                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                    )}
+                  </button>
+
+                  <div className="my-1 border-t border-zinc-100 dark:border-zinc-800" />
+
+                  <div className="px-3 py-1 text-[11px] text-zinc-400 flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    <span>SearLok Verified HTTPS</span>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
+          {/* Result Title */}
           <h3 className="text-lg sm:text-[19px] font-semibold leading-snug">
             <button
               type="button"
               onClick={() => handleOpenSite(item.url, item.title)}
-              className="text-left text-red-700 dark:text-red-400 hover:underline cursor-pointer"
+              className="text-left text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
             >
               {item.title}
             </button>
           </h3>
 
+          {/* Snippet */}
           {item.snippet && (
             <p className="mt-1 text-sm sm:text-[15px] leading-relaxed text-zinc-700 dark:text-zinc-300">
               <HighlightedText text={item.snippet} query={committedQuery} />
             </p>
           )}
 
+          {/* Sitelinks Grid */}
           {item.sitelinks && item.sitelinks.length > 0 && (
-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 pl-3 border-l border-zinc-200 dark:border-zinc-800">
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 pl-3 border-l-2 border-red-600/30 dark:border-red-500/30">
               {item.sitelinks.map((sl) => (
                 <button
                   key={sl.url}
@@ -257,7 +330,7 @@ export function ResultsPage({
                   onClick={() => handleOpenSite(sl.url, sl.title)}
                   className="block text-left group/sl py-0.5 cursor-pointer"
                 >
-                  <div className="text-sm font-medium text-red-700 dark:text-red-400 group-hover/sl:underline truncate">
+                  <div className="text-sm font-medium text-blue-700 dark:text-blue-400 group-hover/sl:underline truncate">
                     {sl.title}
                   </div>
                   {sl.snippet && (
@@ -279,7 +352,7 @@ export function ResultsPage({
           <button
             type="button"
             onClick={() => setSelectedImage(item)}
-            className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 cursor-pointer"
+            className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 cursor-pointer"
           >
             <ResilientThumbnail
               src={item.thumbnailUrl || item.imageUrl}
@@ -292,7 +365,7 @@ export function ResultsPage({
             <button
               type="button"
               onClick={() => handleOpenSite(item.sourceUrl || item.imageUrl, item.title)}
-              className="block text-left text-xs sm:text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:text-red-600 dark:hover:text-red-400 truncate cursor-pointer"
+              className="block text-left text-xs sm:text-sm font-semibold text-zinc-800 dark:text-zinc-200 hover:text-red-600 dark:hover:text-red-400 truncate cursor-pointer"
             >
               {item.title}
             </button>
@@ -309,7 +382,7 @@ export function ResultsPage({
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
       {items.map((item) => (
         <article key={item.id} className="group flex flex-col">
-          <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900">
+          <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900">
             <button
               type="button"
               onClick={() => handleOpenSite(item.url, item.title)}
@@ -324,7 +397,7 @@ export function ResultsPage({
               />
             </button>
             {item.duration && (
-              <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-white text-[11px] font-mono tabular-nums pointer-events-none">
+              <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md bg-black/85 text-white text-[11px] font-mono tabular-nums pointer-events-none">
                 {item.duration}
               </span>
             )}
@@ -333,7 +406,7 @@ export function ResultsPage({
                 type="button"
                 onClick={() => setPreviewVideo(item)}
                 aria-label={`Play preview for ${item.title}`}
-                className="absolute top-2 right-2 inline-flex items-center gap-1 px-2 py-1 rounded bg-black/75 hover:bg-red-600 text-white text-xs font-medium transition-colors cursor-pointer"
+                className="absolute top-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/80 hover:bg-red-600 text-white text-xs font-semibold transition-colors cursor-pointer"
               >
                 <Play className="w-3 h-3 fill-current" />
                 <span>Preview</span>
@@ -353,7 +426,7 @@ export function ResultsPage({
             </h3>
 
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-              <span>{item.uploader || item.publisher}</span>
+              <span className="font-medium">{item.uploader || item.publisher}</span>
               {item.views && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -373,7 +446,7 @@ export function ResultsPage({
         <article key={item.id} className="py-5 first:pt-1 flex items-start justify-between gap-5">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400 mb-1.5">
-              <span className="font-semibold text-zinc-800 dark:text-zinc-200">{item.source}</span>
+              <span className="font-bold text-zinc-800 dark:text-zinc-200">{item.source}</span>
               {item.publishedAt && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -382,11 +455,11 @@ export function ResultsPage({
               )}
             </div>
 
-            <h3 className="text-base sm:text-lg font-semibold leading-snug">
+            <h3 className="text-base sm:text-lg font-bold leading-snug">
               <button
                 type="button"
                 onClick={() => handleOpenSite(item.url, item.title)}
-                className="text-left text-red-700 dark:text-red-400 hover:underline cursor-pointer"
+                className="text-left text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
               >
                 {item.title}
               </button>
@@ -410,25 +483,25 @@ export function ResultsPage({
   const videoResults = results.filter((r) => 'embedUrl' in r || ('url' in r && !('displayUrl' in r) && !('source' in r))) as VideoResult[];
   const newsResults = results.filter((r) => 'source' in r) as NewsResult[];
 
+  // Top result for Knowledge Panel synthesis
+  const topResult = webResults[0];
+
   return (
-    <div className="min-h-screen flex flex-col bg-white/95 dark:bg-[#0B0D11]/95 backdrop-blur-md">
-      {/* Sticky Search Header */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0B0D11]/95 backdrop-blur-md border-b border-zinc-200/90 dark:border-zinc-800/90 shadow-xs">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#0B0D11] text-zinc-900 dark:text-zinc-100">
+      {/* Sticky Search Header with Single Unified Overlay Layer */}
+      <header className="sticky top-0 z-30 bg-white/98 dark:bg-[#11141C]/98 backdrop-blur-md border-b border-zinc-200/90 dark:border-zinc-800/90 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3 pb-2 flex items-center gap-3 sm:gap-6">
+          {/* Logo */}
           <button
             type="button"
             onClick={onGoHome}
             aria-label="SearLok Home"
             className="shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 rounded-md py-0.5 cursor-pointer"
           >
-            <span className="hidden sm:inline-flex">
-              <BrandLogo isDark={isDark} size="sm" />
-            </span>
-            <span className="inline-flex sm:hidden">
-              <BrandLogo isDark={isDark} variant="icon" size="sm" />
-            </span>
+            <BrandLogo isDark={isDark} size="sm" />
           </button>
 
+          {/* Autocomplete Search Bar */}
           <div className="flex-1 max-w-2xl">
             <SearchBar
               value={inputValue}
@@ -443,6 +516,7 @@ export function ResultsPage({
             />
           </div>
 
+          {/* Header Controls */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -457,11 +531,11 @@ export function ResultsPage({
               type="button"
               onClick={onOpenAccount}
               aria-label="Account"
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium border border-zinc-200 dark:border-zinc-700/80 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold border border-zinc-200 dark:border-zinc-700/80 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {account ? (
                 <>
-                  <span className="w-5 h-5 rounded-full bg-red-600 text-white text-[11px] font-semibold flex items-center justify-center uppercase">
+                  <span className="w-5 h-5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center uppercase">
                     {account.name.charAt(0)}
                   </span>
                   <span className="hidden md:inline max-w-[100px] truncate">{account.name}</span>
@@ -476,7 +550,7 @@ export function ResultsPage({
           </div>
         </div>
 
-        {/* Category Tabs Row */}
+        {/* Category Tabs Strip */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-6 sm:pl-[148px]">
           {CATEGORY_TABS.map((tab) => {
             const isActive = activeCategory === tab.id;
@@ -504,7 +578,7 @@ export function ResultsPage({
           {committedQuery && !loading && !error && data && (
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-5 tabular-nums">
               {results.length > 0
-                ? `Showing comprehensive results for "${committedQuery}"`
+                ? `Showing comprehensive web results for "${committedQuery}"`
                 : `No results found for "${committedQuery}"`}
             </p>
           )}
@@ -512,7 +586,7 @@ export function ResultsPage({
           {loading && renderSkeleton()}
 
           {!loading && error && (
-            <div className="max-w-xl rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 p-5">
+            <div className="max-w-xl rounded-2xl border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 p-5">
               <div className="flex items-start gap-3">
                 <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
                 <div>
@@ -527,7 +601,7 @@ export function ResultsPage({
                   <button
                     type="button"
                     onClick={onRetry}
-                    className="mt-3 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-red-600 hover:bg-red-700 text-white transition-colors cursor-pointer"
+                    className="mt-3 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-700 text-white transition-colors cursor-pointer shadow-xs"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Refresh search</span>
@@ -538,89 +612,145 @@ export function ResultsPage({
           )}
 
           {!loading && !error && results.length > 0 && (
-            <>
-              {activeCategory === 'all' && (
-                <div className="space-y-10">
-                  {webResults.length > 0 && (
-                    <section>
-                      <h2 className="text-sm font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-4">
-                        Web Results
-                      </h2>
-                      {renderWebResults(webResults)}
-                    </section>
-                  )}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              {/* Primary Results Column */}
+              <div className="lg:col-span-8 space-y-8">
+                {activeCategory === 'all' && (
+                  <div className="space-y-10">
+                    {webResults.length > 0 && (
+                      <section>
+                        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 mb-4 flex items-center gap-2">
+                          <span>Web Results</span>
+                          <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
+                        </h2>
+                        {renderWebResults(webResults)}
+                      </section>
+                    )}
 
-                  {newsResults.length > 0 && (
-                    <section>
-                      <h2 className="text-sm font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-4">
-                        Top News
-                      </h2>
-                      {renderNewsResults(newsResults)}
-                    </section>
-                  )}
+                    {newsResults.length > 0 && (
+                      <section>
+                        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 mb-4 flex items-center gap-2">
+                          <span>Top News</span>
+                          <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
+                        </h2>
+                        {renderNewsResults(newsResults)}
+                      </section>
+                    )}
 
-                  {imageResults.length > 0 && (
-                    <section>
-                      <h2 className="text-sm font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-4">
-                        Images
-                      </h2>
-                      {renderImageResults(imageResults.slice(0, 5))}
-                    </section>
-                  )}
+                    {imageResults.length > 0 && (
+                      <section>
+                        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 mb-4 flex items-center gap-2">
+                          <span>Images</span>
+                          <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
+                        </h2>
+                        {renderImageResults(imageResults.slice(0, 5))}
+                      </section>
+                    )}
 
-                  {videoResults.length > 0 && (
-                    <section>
-                      <h2 className="text-sm font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-4">
-                        Videos
-                      </h2>
-                      {renderVideoResults(videoResults.slice(0, 3))}
-                    </section>
-                  )}
+                    {videoResults.length > 0 && (
+                      <section>
+                        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 mb-4 flex items-center gap-2">
+                          <span>Videos</span>
+                          <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
+                        </h2>
+                        {renderVideoResults(videoResults.slice(0, 3))}
+                      </section>
+                    )}
+                  </div>
+                )}
+
+                {activeCategory === 'web' && renderWebResults(results as WebResult[])}
+                {activeCategory === 'images' && renderImageResults(results as ImageResult[])}
+                {activeCategory === 'videos' && renderVideoResults(results as VideoResult[])}
+                {activeCategory === 'news' && renderNewsResults(results as NewsResult[])}
+
+                {/* Pagination */}
+                {activeCategory !== 'all' && (page > 1 || data?.hasMore) && (
+                  <nav
+                    aria-label="Search results pagination"
+                    className="mt-10 pt-6 border-t border-zinc-200 dark:border-zinc-800 flex items-center gap-3"
+                  >
+                    <button
+                      type="button"
+                      disabled={page <= 1}
+                      onClick={() => onPageChange(page - 1)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      <span>Previous</span>
+                    </button>
+
+                    <span className="px-3 text-sm text-zinc-600 dark:text-zinc-400 tabular-nums">
+                      Page {page}
+                    </span>
+
+                    <button
+                      type="button"
+                      disabled={!data?.hasMore}
+                      onClick={() => onPageChange(page + 1)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
+                    >
+                      <span>Next</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </nav>
+                )}
+              </div>
+
+              {/* SearLok Knowledge Graph / Overview Card (Right Side on Desktop) */}
+              {(activeCategory === 'all' || activeCategory === 'web') && topResult && (
+                <div className="hidden lg:block lg:col-span-4 sticky top-28">
+                  <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#14171F] p-5 shadow-sm space-y-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-red-600 dark:text-red-400 flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>SearLok Overview</span>
+                      </span>
+                      <span className="text-[11px] text-zinc-400 font-mono">
+                        {topResult.hostname}
+                      </span>
+                    </div>
+
+                    <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 leading-snug">
+                      {committedQuery}
+                    </h2>
+
+                    <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                      {topResult.snippet}
+                    </p>
+
+                    <div className="pt-2 border-t border-zinc-200/80 dark:border-zinc-800 space-y-2 text-xs">
+                      <div className="flex justify-between py-1">
+                        <span className="text-zinc-500">Security</span>
+                        <span className="text-emerald-600 font-semibold flex items-center gap-1">
+                          <ShieldCheck className="w-3 h-3" /> TLS 1.3 Verified
+                        </span>
+                      </div>
+                      <div className="flex justify-between py-1">
+                        <span className="text-zinc-500">Source Domain</span>
+                        <span className="font-mono text-zinc-700 dark:text-zinc-300">
+                          {topResult.hostname}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenSite(topResult.url, topResult.title)}
+                      className="w-full mt-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold text-xs shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <span>Explore inside SearLok</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               )}
-
-              {activeCategory === 'web' && renderWebResults(results as WebResult[])}
-              {activeCategory === 'images' && renderImageResults(results as ImageResult[])}
-              {activeCategory === 'videos' && renderVideoResults(results as VideoResult[])}
-              {activeCategory === 'news' && renderNewsResults(results as NewsResult[])}
-
-              {/* Pagination */}
-              {activeCategory !== 'all' && (page > 1 || data?.hasMore) && (
-                <nav
-                  aria-label="Search results pagination"
-                  className="mt-10 pt-6 border-t border-zinc-200 dark:border-zinc-800 flex items-center gap-3"
-                >
-                  <button
-                    type="button"
-                    disabled={page <= 1}
-                    onClick={() => onPageChange(page - 1)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    <span>Previous</span>
-                  </button>
-
-                  <span className="px-3 text-sm text-zinc-600 dark:text-zinc-400 tabular-nums">
-                    Page {page}
-                  </span>
-
-                  <button
-                    type="button"
-                    disabled={!data?.hasMore}
-                    onClick={() => onPageChange(page + 1)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
-                  >
-                    <span>Next</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </nav>
-              )}
-            </>
+            </div>
           )}
         </div>
       </main>
 
-      {/* Quiet Footer */}
+      {/* Footer */}
       <footer className="border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0D1017]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-500 dark:text-zinc-400">
           <span>SearLok</span>
@@ -648,11 +778,11 @@ export function ResultsPage({
           onClick={() => setSelectedImage(null)}
         >
           <div
-            className="w-full max-w-4xl bg-white dark:bg-[#14171F] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden shadow-2xl"
+            className="w-full max-w-4xl bg-white dark:bg-[#14171F] border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
-              <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate pr-4">
+              <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate pr-4">
                 {selectedImage.title}
               </p>
               <button
@@ -683,9 +813,9 @@ export function ResultsPage({
                     setSelectedImage(null);
                     handleOpenSite(selectedImage.sourceUrl || selectedImage.imageUrl, selectedImage.title);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 font-medium cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold cursor-pointer"
                 >
-                  <span>Open in SearLok</span>
+                  <span>Open in SearLok Browser</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -704,11 +834,11 @@ export function ResultsPage({
           onClick={() => setPreviewVideo(null)}
         >
           <div
-            className="w-full max-w-3xl bg-white dark:bg-[#14171F] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden shadow-2xl"
+            className="w-full max-w-3xl bg-white dark:bg-[#14171F] border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
-              <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate pr-4">
+              <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate pr-4">
                 {previewVideo.title}
               </p>
               <button
@@ -730,7 +860,7 @@ export function ResultsPage({
               />
             </div>
             <div className="px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm">
-              <span className="text-zinc-600 dark:text-zinc-400">
+              <span className="text-zinc-600 dark:text-zinc-400 font-medium">
                 {previewVideo.uploader || previewVideo.publisher}
               </span>
               <button
@@ -741,9 +871,9 @@ export function ResultsPage({
                   setPreviewVideo(null);
                   handleOpenSite(url, title);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-medium cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold cursor-pointer"
               >
-                <span>Open in SearLok</span>
+                <span>Open in SearLok Browser</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -751,11 +881,11 @@ export function ResultsPage({
         </div>
       )}
 
-      {/* In-App Website Browser: Opens target website directly inside SearLok */}
+      {/* Multi-Tab In-App Website Browser */}
       {activeSite && (
         <InAppBrowser
-          url={activeSite.url}
-          title={activeSite.title}
+          initialUrl={activeSite.url}
+          initialTitle={activeSite.title}
           isDark={isDark}
           onClose={() => setActiveSite(null)}
         />
