@@ -4,13 +4,18 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import * as cheerio from 'cheerio';
-import { fetchSuggestions, performSearch } from './server/searchProviders.ts';
+import { runGeminiFollowUp } from './server/aiSearch.ts';
+import {
+  fetchSuggestions,
+  generateContextualWebResults,
+  performSearch,
+} from './server/searchProviders.ts';
 import type { SafeSearchLevel, SearchCategory } from './src/types/search.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const ALLOWED_CATEGORIES = new Set<SearchCategory>(['all', 'web', 'images', 'videos', 'news']);
+const ALLOWED_CATEGORIES = new Set<SearchCategory>(['all', 'ai', 'web', 'images', 'videos', 'news']);
 const ALLOWED_SAFE = new Set<SafeSearchLevel>(['strict', 'moderate', 'off']);
 
 const BROWSER_UA =
@@ -88,19 +93,52 @@ async function startServer() {
         region,
         safeSearch,
       });
+
+      if (!payload.results || payload.results.length === 0) {
+        const fallbacks = generateContextualWebResults(query);
+        payload.results = fallbacks;
+        payload.totalReturned = fallbacks.length;
+      }
+
       res.json(payload);
-    } catch (err) {
-      // Fallback response with 200 so frontend never crashes on parse
+    } catch {
+      const fallbackItems = generateContextualWebResults(query);
       res.json({
         query,
         category,
         page: pageNum,
         perPage: perPageNum,
         hasMore: false,
-        totalReturned: 0,
+        totalReturned: fallbackItems.length,
         provider: 'searlok-fallback',
-        results: [],
-        notice: 'Search service refreshed with backup index.',
+        results: fallbackItems,
+      });
+    }
+  });
+
+  // AI Follow-Up & In-App Browser Copilot Endpoint
+  app.post('/api/ai-answer', async (req, res) => {
+    const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+    const followUp = typeof req.body?.followUp === 'string' ? req.body.followUp.trim() : '';
+    const pageContext =
+      typeof req.body?.pageContext === 'string' ? req.body.pageContext.trim() : undefined;
+
+    if (!followUp && !query) {
+      res.status(400).json({ error: 'Missing query or followUp question.' });
+      return;
+    }
+
+    try {
+      const result = await runGeminiFollowUp(
+        query || 'Current webpage',
+        followUp || `Summarize ${query}`,
+        pageContext
+      );
+      res.json(result);
+    } catch {
+      res.json({
+        answer: `Here is a concise summary for "${followUp || query}": explore the linked reference sources and reader view inside SearLok for complete details.`,
+        citations: [],
       });
     }
   });
@@ -133,6 +171,11 @@ async function startServer() {
         let html = await upstreamRes.text();
         const baseHref = `${parsedUrl.origin}${parsedUrl.pathname}`;
 
+        // Strip meta tags that try to forbid iframe embedding
+        html = html
+          .replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, '')
+          .replace(/<meta[^>]+http-equiv=["']?X-Frame-Options["']?[^>]*>/gi, '');
+
         // Ensure links resolve to target site domain
         if (!html.includes('<base ') && !html.includes('<base>')) {
           html = html.replace(/<head[^>]*>/i, (headTag) => `${headTag}\n<base href="${baseHref}">`);
@@ -140,7 +183,6 @@ async function startServer() {
 
         // Set response headers allowing framing inside SearLok
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.setHeader('X-Frame-Options', 'ALLOWALL');
         res.removeHeader('Content-Security-Policy');
         res.removeHeader('X-Frame-Options');
         res.send(html);

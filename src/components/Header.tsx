@@ -1,4 +1,4 @@
-import { Menu, Settings, User, X } from 'lucide-react';
+import { Menu, Settings, Sparkles, User, X } from 'lucide-react';
 import { useState } from 'react';
 import type { LocalAccount, SearchCategory } from '../types/search';
 import { BrandLogo } from './BrandLogo';
@@ -16,8 +16,9 @@ interface HeaderProps {
   onOpenAccount: () => void;
 }
 
-const CATEGORIES: { id: SearchCategory; label: string }[] = [
+const CATEGORIES: { id: SearchCategory; label: string; isAi?: boolean }[] = [
   { id: 'all', label: 'All' },
+  { id: 'ai', label: 'AI Mode', isAi: true },
   { id: 'web', label: 'Web' },
   { id: 'images', label: 'Images' },
   { id: 'videos', label: 'Videos' },
@@ -49,10 +50,10 @@ export function Header({
           <BrandLogo isDark={isDark} size="sm" />
         </button>
 
-        {/* Center Zone: Unified Navigation Strip (All, Web, Images, Videos, News, Settings) */}
+        {/* Center Zone: Unified Single-Row Navigation Strip */}
         <nav
           aria-label="Primary navigation"
-          className="hidden md:flex items-center gap-1 lg:gap-2 px-2 py-1 rounded-xl bg-zinc-100/80 dark:bg-zinc-800/60 border border-zinc-200/60 dark:border-zinc-700/60"
+          className="hidden md:flex items-center gap-1 lg:gap-1.5 px-1.5 py-1 rounded-xl bg-zinc-100/80 dark:bg-zinc-800/60 border border-zinc-200/60 dark:border-zinc-700/60"
         >
           {CATEGORIES.map((cat) => {
             const isActive = activeCategory === cat.id && view !== 'settings';
@@ -61,13 +62,19 @@ export function Header({
                 key={cat.id}
                 type="button"
                 onClick={() => onSelectCategory(cat.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive
                     ? 'bg-red-600 text-white shadow-xs'
                     : 'text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-white/60 dark:hover:bg-zinc-700/60'
                 }`}
               >
-                {cat.label}
+                {cat.isAi && (
+                  <Sparkles
+                    className={`w-3.5 h-3.5 ${isActive ? 'text-white' : 'text-red-600 dark:text-red-400'}`}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{cat.label}</span>
               </button>
             );
           })}
@@ -75,13 +82,13 @@ export function Header({
           <button
             type="button"
             onClick={onOpenSettings}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
               view === 'settings'
                 ? 'bg-red-600 text-white shadow-xs'
                 : 'text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-white/60 dark:hover:bg-zinc-700/60'
             }`}
           >
-            <Settings className="w-3.5 h-3.5" />
+            <Settings className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Settings</span>
           </button>
         </nav>
@@ -137,13 +144,14 @@ export function Header({
                   onSelectCategory(cat.id);
                   setMobileMenuOpen(false);
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   isActive
                     ? 'bg-red-600 text-white shadow-xs'
                     : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
                 }`}
               >
-                {cat.label}
+                {cat.isAi && <Sparkles className="w-3 h-3" aria-hidden="true" />}
+                <span>{cat.label}</span>
               </button>
             );
           })}
@@ -153,13 +161,13 @@ export function Header({
               onOpenSettings();
               setMobileMenuOpen(false);
             }}
-            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
               view === 'settings'
                 ? 'bg-red-600 text-white shadow-xs'
                 : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
             }`}
           >
-            <Settings className="w-3 h-3" />
+            <Settings className="w-3 h-3" aria-hidden="true" />
             <span>Settings</span>
           </button>
         </nav>

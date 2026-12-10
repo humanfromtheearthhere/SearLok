@@ -1,30 +1,30 @@
 import {
   AlertCircle,
-  BookOpen,
+  ArrowRight,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
   ExternalLink,
   Globe,
   Image as ImageIcon,
-  Info,
-  Lock,
   MoreVertical,
   Newspaper,
   Play,
   RefreshCw,
   Search,
+  Send,
   Settings,
-  Share2,
   ShieldCheck,
   Sparkles,
   User,
   Video,
   X,
 } from 'lucide-react';
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import type {
+  AiCitation,
   ImageResult,
   LocalAccount,
   NewsResult,
@@ -63,8 +63,16 @@ interface ResultsPageProps {
   className?: string;
 }
 
-const CATEGORY_TABS: { id: SearchCategory; label: string }[] = [
+interface FollowUpTurn {
+  id: string;
+  question: string;
+  answer: string;
+  citations: AiCitation[];
+}
+
+const CATEGORY_TABS: { id: SearchCategory; label: string; isAi?: boolean }[] = [
   { id: 'all', label: 'All' },
+  { id: 'ai', label: 'AI Mode', isAi: true },
   { id: 'web', label: 'Web' },
   { id: 'images', label: 'Images' },
   { id: 'videos', label: 'Videos' },
@@ -199,11 +207,23 @@ export function ResultsPage({
 }: ResultsPageProps) {
   const [selectedImage, setSelectedImage] = useState<ImageResult | null>(null);
   const [previewVideo, setPreviewVideo] = useState<VideoResult | null>(null);
-
-  // In-App Browser modal state: opens any website inside SearLok
   const [activeSite, setActiveSite] = useState<{ url: string; title: string } | null>(null);
   const [activeMenuResultId, setActiveMenuResultId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // People Also Ask accordion state
+  const [expandedQuestionIdx, setExpandedQuestionIdx] = useState<number | null>(0);
+
+  // AI Follow-Up Q&A state
+  const [followUpInput, setFollowUpInput] = useState('');
+  const [followUpLoading, setFollowUpLoading] = useState(false);
+  const [followUpTurns, setFollowUpTurns] = useState<FollowUpTurn[]>([]);
+
+  useEffect(() => {
+    setFollowUpTurns([]);
+    setFollowUpInput('');
+    setExpandedQuestionIdx(0);
+  }, [committedQuery]);
 
   const handleOpenSite = (url: string, title: string) => {
     if (!url) return;
@@ -219,20 +239,282 @@ export function ResultsPage({
     });
   };
 
-  const renderSkeleton = () => {
-    return (
-      <div className="max-w-3xl space-y-7">
-        {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className="space-y-2 animate-pulse">
-            <div className="flex items-center gap-2">
-              <div className="w-5 h-5 rounded-full bg-zinc-200 dark:bg-zinc-800" />
-              <div className="h-3 w-44 rounded bg-zinc-200 dark:bg-zinc-800" />
-            </div>
-            <div className="h-5 w-3/4 rounded bg-zinc-200 dark:bg-zinc-800" />
-            <div className="h-3.5 w-full rounded bg-zinc-100 dark:bg-zinc-800/60" />
+  const handleAskFollowUp = async (questionText: string) => {
+    const q = questionText.trim();
+    if (!q || followUpLoading) return;
+
+    setFollowUpLoading(true);
+    setFollowUpInput('');
+
+    try {
+      const res = await fetch('/api/ai-answer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: committedQuery,
+          followUp: q,
+        }),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        const json = (await res.json()) as { answer?: string; citations?: AiCitation[] };
+        setFollowUpTurns((prev) => [
+          ...prev,
+          {
+            id: `turn-${Date.now()}`,
+            question: q,
+            answer:
+              json.answer ||
+              `Here is a concise synthesis for "${q}" based on indexed sources for "${committedQuery}".`,
+            citations: json.citations || [],
+          },
+        ]);
+        return;
+      }
+      throw new Error('Non-JSON follow-up fallback');
+    } catch {
+      const topCitations = data?.aiOverview?.citations?.slice(0, 3) || [];
+      setFollowUpTurns((prev) => [
+        ...prev,
+        {
+          id: `turn-${Date.now()}`,
+          question: q,
+          answer:
+            data?.aiOverview?.summary ||
+            `Explore the indexed reference sources below for complete verified coverage on "${q}" regarding "${committedQuery}".`,
+          citations: topCitations,
+        },
+      ]);
+    } finally {
+      setFollowUpLoading(false);
+    }
+  };
+
+  const handleFollowUpSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void handleAskFollowUp(followUpInput);
+  };
+
+  const renderSkeleton = () => (
+    <div className="max-w-3xl space-y-7">
+      {Array.from({ length: 5 }).map((_, i) => (
+        <div key={i} className="space-y-2 animate-pulse">
+          <div className="flex items-center gap-2">
+            <div className="w-5 h-5 rounded-full bg-zinc-200 dark:bg-zinc-800" />
+            <div className="h-3 w-44 rounded bg-zinc-200 dark:bg-zinc-800" />
           </div>
-        ))}
-      </div>
+          <div className="h-5 w-3/4 rounded bg-zinc-200 dark:bg-zinc-800" />
+          <div className="h-3.5 w-full rounded bg-zinc-100 dark:bg-zinc-800/60" />
+        </div>
+      ))}
+    </div>
+  );
+
+  const renderAiOverviewCard = () => {
+    const overview = data?.aiOverview;
+    if (!overview) return null;
+
+    return (
+      <section
+        aria-label="AI Overview"
+        className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-[#14171F] p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-red-600 dark:text-red-400">
+            <Sparkles className="w-4 h-4" aria-hidden="true" />
+            <span>AI Overview</span>
+          </div>
+          <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+            {overview.poweredBy === 'gemini' ? 'Grounded Web Synthesis' : 'Live Index Synthesis'}
+          </span>
+        </div>
+
+        <p className="text-sm sm:text-[15px] leading-relaxed text-zinc-800 dark:text-zinc-200">
+          {overview.summary}
+        </p>
+
+        {overview.bullets && overview.bullets.length > 0 && (
+          <ul className="space-y-2 pt-1 text-sm text-zinc-700 dark:text-zinc-300">
+            {overview.bullets.map((bullet, i) => (
+              <li key={i} className="flex items-start gap-2.5">
+                <span className="mt-2 w-1.5 h-1.5 rounded-full bg-zinc-400 dark:bg-zinc-500 shrink-0" />
+                <span className="leading-relaxed">{bullet}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {/* Source Citations Row */}
+        {overview.citations && overview.citations.length > 0 && (
+          <div className="pt-2 border-t border-zinc-200/80 dark:border-zinc-800 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mr-1">
+              Sources:
+            </span>
+            {overview.citations.slice(0, 5).map((cite, idx) => (
+              <button
+                key={`${cite.url}-${idx}`}
+                type="button"
+                onClick={() => handleOpenSite(cite.url, cite.title)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-[#1A1F2B] border border-zinc-200 dark:border-zinc-700/80 text-zinc-700 dark:text-zinc-300 hover:border-red-600 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
+              >
+                <span className="truncate max-w-[160px]">{cite.domain || cite.title}</span>
+                <ExternalLink className="w-3 h-3 opacity-60 shrink-0" />
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Follow-Up Q&A Thread */}
+        {followUpTurns.length > 0 && (
+          <div className="pt-3 border-t border-zinc-200/80 dark:border-zinc-800 space-y-4">
+            {followUpTurns.map((turn) => (
+              <div key={turn.id} className="space-y-2">
+                <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                  {turn.question}
+                </div>
+                <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                  {turn.answer}
+                </p>
+                {turn.citations.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-0.5">
+                    {turn.citations.map((c, i) => (
+                      <button
+                        key={`${c.url}-${i}`}
+                        type="button"
+                        onClick={() => handleOpenSite(c.url, c.title)}
+                        className="text-xs text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
+                      >
+                        [{c.domain}]
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Suggested Follow-Up Chips & Input */}
+        <div className="pt-2 space-y-3">
+          {overview.followUpQuestions && overview.followUpQuestions.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {overview.followUpQuestions.map((fq) => (
+                <button
+                  key={fq}
+                  type="button"
+                  disabled={followUpLoading}
+                  onClick={() => void handleAskFollowUp(fq)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-[#1A1F2B] border border-zinc-200 dark:border-zinc-700/80 text-zinc-700 dark:text-zinc-300 hover:border-red-600 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <span>{fq}</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              ))}
+            </div>
+          )}
+
+          <form onSubmit={handleFollowUpSubmit} className="flex items-center gap-2">
+            <input
+              type="text"
+              value={followUpInput}
+              onChange={(e) => setFollowUpInput(e.target.value)}
+              placeholder={`Ask a follow-up about "${committedQuery}"...`}
+              aria-label="Ask AI follow-up question"
+              className="flex-1 h-9 px-3.5 rounded-xl bg-white dark:bg-[#0B0D11] border border-zinc-200 dark:border-zinc-700/80 text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-red-600"
+            />
+            <button
+              type="submit"
+              disabled={!followUpInput.trim() || followUpLoading}
+              aria-label="Send follow-up question"
+              className="inline-flex items-center justify-center h-9 px-3.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white text-xs font-semibold transition-colors cursor-pointer"
+            >
+              {followUpLoading ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Send className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </form>
+        </div>
+      </section>
+    );
+  };
+
+  const renderPeopleAlsoAsk = () => {
+    const questions = data?.relatedQuestions;
+    if (!questions || questions.length === 0) return null;
+
+    return (
+      <section aria-label="People also ask" className="max-w-3xl">
+        <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 mb-3">
+          People also ask
+        </h2>
+        <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border-y border-zinc-200 dark:border-zinc-800">
+          {questions.map((item, idx) => {
+            const isOpen = expandedQuestionIdx === idx;
+            return (
+              <div key={item.question}>
+                <button
+                  type="button"
+                  onClick={() => setExpandedQuestionIdx(isOpen ? null : idx)}
+                  aria-expanded={isOpen}
+                  className="w-full py-3.5 flex items-center justify-between gap-4 text-left text-sm font-medium text-zinc-900 dark:text-zinc-100 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
+                >
+                  <span>{item.question}</span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform ${
+                      isOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {isOpen && (
+                  <div className="pb-4 space-y-2 text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                    <p>{item.answer}</p>
+                    {item.sourceUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleOpenSite(item.sourceUrl!, item.sourceTitle || item.question)
+                        }
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
+                      >
+                        <span>Read source: {item.sourceTitle || item.sourceUrl}</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    );
+  };
+
+  const renderRelatedSearches = () => {
+    const searches = data?.relatedSearches;
+    if (!searches || searches.length === 0) return null;
+
+    return (
+      <section aria-label="Related searches" className="max-w-3xl pt-4">
+        <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 mb-3">
+          Related searches
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {searches.map((term) => (
+            <button
+              key={term}
+              type="button"
+              onClick={() => onSearch(term, activeCategory, 1)}
+              className="flex items-center gap-3 px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#14171F] hover:border-red-600/50 dark:hover:border-red-500/50 text-left text-sm font-medium text-zinc-800 dark:text-zinc-200 transition-colors cursor-pointer"
+            >
+              <Search className="w-4 h-4 text-zinc-400 shrink-0" />
+              <span className="truncate">{term}</span>
+            </button>
+          ))}
+        </div>
+      </section>
     );
   };
 
@@ -286,9 +568,7 @@ export function ResultsPage({
                       <Copy className="w-3.5 h-3.5 text-zinc-500" />
                       <span>Copy link</span>
                     </div>
-                    {copiedId === item.id && (
-                      <Check className="w-3.5 h-3.5 text-emerald-500" />
-                    )}
+                    {copiedId === item.id && <Check className="w-3.5 h-3.5 text-emerald-500" />}
                   </button>
 
                   <div className="my-1 border-t border-zinc-100 dark:border-zinc-800" />
@@ -322,7 +602,7 @@ export function ResultsPage({
 
           {/* Sitelinks Grid */}
           {item.sitelinks && item.sitelinks.length > 0 && (
-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 pl-3 border-l-2 border-red-600/30 dark:border-red-500/30">
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 pl-3 border-l border-zinc-200 dark:border-zinc-800">
               {item.sitelinks.map((sl) => (
                 <button
                   key={sl.url}
@@ -334,7 +614,9 @@ export function ResultsPage({
                     {sl.title}
                   </div>
                   {sl.snippet && (
-                    <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate">{sl.snippet}</div>
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                      {sl.snippet}
+                    </div>
                   )}
                 </button>
               ))}
@@ -477,21 +759,19 @@ export function ResultsPage({
   );
 
   const results = data?.results || [];
-
   const webResults = results.filter((r) => 'displayUrl' in r) as WebResult[];
   const imageResults = results.filter((r) => 'imageUrl' in r) as ImageResult[];
-  const videoResults = results.filter((r) => 'embedUrl' in r || ('url' in r && !('displayUrl' in r) && !('source' in r))) as VideoResult[];
+  const videoResults = results.filter(
+    (r) => 'embedUrl' in r || ('url' in r && !('displayUrl' in r) && !('source' in r))
+  ) as VideoResult[];
   const newsResults = results.filter((r) => 'source' in r) as NewsResult[];
-
-  // Top result for Knowledge Panel synthesis
   const topResult = webResults[0];
 
   return (
     <div className="min-h-screen flex flex-col bg-white dark:bg-[#0B0D11] text-zinc-900 dark:text-zinc-100">
-      {/* Sticky Search Header with Single Unified Overlay Layer */}
+      {/* Sticky Search Header */}
       <header className="sticky top-0 z-30 bg-white/98 dark:bg-[#11141C]/98 backdrop-blur-md border-b border-zinc-200/90 dark:border-zinc-800/90 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3 pb-2 flex items-center gap-3 sm:gap-6">
-          {/* Logo */}
           <button
             type="button"
             onClick={onGoHome}
@@ -501,12 +781,12 @@ export function ResultsPage({
             <BrandLogo isDark={isDark} size="sm" />
           </button>
 
-          {/* Autocomplete Search Bar */}
           <div className="flex-1 max-w-2xl">
             <SearchBar
               value={inputValue}
               onChange={onInputChange}
               onSubmit={(q) => onSearch(q, activeCategory, 1)}
+              onAiSearch={(q) => onSearch(q, 'ai', 1)}
               variant="compact"
               showSuggestions={preferences.showSuggestions}
               language={preferences.language}
@@ -516,7 +796,6 @@ export function ResultsPage({
             />
           </div>
 
-          {/* Header Controls */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -551,7 +830,7 @@ export function ResultsPage({
         </div>
 
         {/* Category Tabs Strip */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-6 sm:pl-[148px]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-5 sm:gap-6 sm:pl-[148px] overflow-x-auto no-scrollbar">
           {CATEGORY_TABS.map((tab) => {
             const isActive = activeCategory === tab.id;
             return (
@@ -559,13 +838,14 @@ export function ResultsPage({
                 key={tab.id}
                 type="button"
                 onClick={() => onCategoryChange(tab.id)}
-                className={`py-2.5 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 py-2.5 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive
                     ? 'border-red-600 text-red-600 dark:border-red-500 dark:text-red-500'
                     : 'border-transparent text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100'
                 }`}
               >
-                {tab.label}
+                {tab.isAi && <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
+                <span>{tab.label}</span>
               </button>
             );
           })}
@@ -574,12 +854,16 @@ export function ResultsPage({
 
       {/* Main Results Container */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
-        <div className={activeCategory === 'images' || activeCategory === 'videos' ? '' : 'lg:pl-[124px]'}>
+        <div
+          className={
+            activeCategory === 'images' || activeCategory === 'videos' ? '' : 'lg:pl-[124px]'
+          }
+        >
           {committedQuery && !loading && !error && data && (
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-5 tabular-nums">
-              {results.length > 0
-                ? `Showing comprehensive web results for "${committedQuery}"`
-                : `No results found for "${committedQuery}"`}
+              {activeCategory === 'ai'
+                ? `AI Mode response & grounded sources for "${committedQuery}"`
+                : `Showing results for "${committedQuery}"`}
             </p>
           )}
 
@@ -591,13 +875,9 @@ export function ResultsPage({
                 <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
                 <div>
                   <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    Search Results Notice
+                    Unable to refresh results
                   </h2>
-                  <p className="mt-1 text-sm text-zinc-700 dark:text-zinc-300">
-                    {error.includes('Unexpected')
-                      ? 'The query is connecting to fallback search indexes. Please retry.'
-                      : error}
-                  </p>
+                  <p className="mt-1 text-sm text-zinc-700 dark:text-zinc-300">{error}</p>
                   <button
                     type="button"
                     onClick={onRetry}
@@ -615,23 +895,46 @@ export function ResultsPage({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               {/* Primary Results Column */}
               <div className="lg:col-span-8 space-y-8">
-                {activeCategory === 'all' && (
-                  <div className="space-y-10">
+                {/* AI Overview on All and AI Mode tabs */}
+                {(activeCategory === 'all' || activeCategory === 'ai') && renderAiOverviewCard()}
+
+                {activeCategory === 'ai' && (
+                  <div className="space-y-8">
                     {webResults.length > 0 && (
                       <section>
-                        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 mb-4 flex items-center gap-2">
-                          <span>Web Results</span>
-                          <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
+                        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-4">
+                          Grounded Web Sources
                         </h2>
                         {renderWebResults(webResults)}
                       </section>
                     )}
 
+                    {renderPeopleAlsoAsk()}
+                    {renderRelatedSearches()}
+                  </div>
+                )}
+
+                {activeCategory === 'all' && (
+                  <div className="space-y-10">
+                    {webResults.length > 0 && (
+                      <section>
+                        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-4">
+                          Web Results
+                        </h2>
+                        {renderWebResults(webResults.slice(0, 4))}
+                      </section>
+                    )}
+
+                    {renderPeopleAlsoAsk()}
+
+                    {webResults.length > 4 && (
+                      <section>{renderWebResults(webResults.slice(4))}</section>
+                    )}
+
                     {newsResults.length > 0 && (
                       <section>
-                        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 mb-4 flex items-center gap-2">
-                          <span>Top News</span>
-                          <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
+                        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-4">
+                          Top News
                         </h2>
                         {renderNewsResults(newsResults)}
                       </section>
@@ -639,9 +942,8 @@ export function ResultsPage({
 
                     {imageResults.length > 0 && (
                       <section>
-                        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 mb-4 flex items-center gap-2">
-                          <span>Images</span>
-                          <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
+                        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-4">
+                          Images
                         </h2>
                         {renderImageResults(imageResults.slice(0, 5))}
                       </section>
@@ -649,23 +951,31 @@ export function ResultsPage({
 
                     {videoResults.length > 0 && (
                       <section>
-                        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 mb-4 flex items-center gap-2">
-                          <span>Videos</span>
-                          <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
+                        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-4">
+                          Videos
                         </h2>
                         {renderVideoResults(videoResults.slice(0, 3))}
                       </section>
                     )}
+
+                    {renderRelatedSearches()}
                   </div>
                 )}
 
-                {activeCategory === 'web' && renderWebResults(results as WebResult[])}
+                {activeCategory === 'web' && (
+                  <div className="space-y-8">
+                    {renderWebResults(results as WebResult[])}
+                    {renderPeopleAlsoAsk()}
+                    {renderRelatedSearches()}
+                  </div>
+                )}
+
                 {activeCategory === 'images' && renderImageResults(results as ImageResult[])}
                 {activeCategory === 'videos' && renderVideoResults(results as VideoResult[])}
                 {activeCategory === 'news' && renderNewsResults(results as NewsResult[])}
 
                 {/* Pagination */}
-                {activeCategory !== 'all' && (page > 1 || data?.hasMore) && (
+                {activeCategory !== 'all' && activeCategory !== 'ai' && (page > 1 || data?.hasMore) && (
                   <nav
                     aria-label="Search results pagination"
                     className="mt-10 pt-6 border-t border-zinc-200 dark:border-zinc-800 flex items-center gap-3"
@@ -697,54 +1007,54 @@ export function ResultsPage({
                 )}
               </div>
 
-              {/* SearLok Knowledge Graph / Overview Card (Right Side on Desktop) */}
-              {(activeCategory === 'all' || activeCategory === 'web') && topResult && (
-                <div className="hidden lg:block lg:col-span-4 sticky top-28">
-                  <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#14171F] p-5 shadow-sm space-y-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-red-600 dark:text-red-400 flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>SearLok Overview</span>
-                      </span>
-                      <span className="text-[11px] text-zinc-400 font-mono">
-                        {topResult.hostname}
-                      </span>
-                    </div>
-
-                    <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 leading-snug">
-                      {committedQuery}
-                    </h2>
-
-                    <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                      {topResult.snippet}
-                    </p>
-
-                    <div className="pt-2 border-t border-zinc-200/80 dark:border-zinc-800 space-y-2 text-xs">
-                      <div className="flex justify-between py-1">
-                        <span className="text-zinc-500">Security</span>
-                        <span className="text-emerald-600 font-semibold flex items-center gap-1">
-                          <ShieldCheck className="w-3 h-3" /> TLS 1.3 Verified
+              {/* SearLok Knowledge Panel (Right Side on Desktop) */}
+              {(activeCategory === 'all' || activeCategory === 'web' || activeCategory === 'ai') &&
+                topResult && (
+                  <div className="hidden lg:block lg:col-span-4 sticky top-28">
+                    <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#14171F] p-5 shadow-sm space-y-4">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-red-600 dark:text-red-400">
+                          Knowledge Panel
                         </span>
-                      </div>
-                      <div className="flex justify-between py-1">
-                        <span className="text-zinc-500">Source Domain</span>
-                        <span className="font-mono text-zinc-700 dark:text-zinc-300">
+                        <span className="text-[11px] text-zinc-400 font-mono">
                           {topResult.hostname}
                         </span>
                       </div>
-                    </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleOpenSite(topResult.url, topResult.title)}
-                      className="w-full mt-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold text-xs shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <span>Explore inside SearLok</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </button>
+                      <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 leading-snug capitalize">
+                        {committedQuery}
+                      </h2>
+
+                      <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                        {topResult.snippet}
+                      </p>
+
+                      <div className="pt-2 border-t border-zinc-200/80 dark:border-zinc-800 space-y-2 text-xs">
+                        <div className="flex justify-between py-1">
+                          <span className="text-zinc-500">Security</span>
+                          <span className="text-emerald-600 font-semibold flex items-center gap-1">
+                            <ShieldCheck className="w-3 h-3" /> TLS 1.3 Verified
+                          </span>
+                        </div>
+                        <div className="flex justify-between py-1">
+                          <span className="text-zinc-500">Source Domain</span>
+                          <span className="font-mono text-zinc-700 dark:text-zinc-300">
+                            {topResult.hostname}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenSite(topResult.url, topResult.title)}
+                        className="w-full mt-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold text-xs shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <span>Explore inside SearLok</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
             </div>
           )}
         </div>
@@ -755,13 +1065,25 @@ export function ResultsPage({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-500 dark:text-zinc-400">
           <span>SearLok</span>
           <div className="flex items-center gap-5">
-            <button type="button" onClick={() => onOpenSettings('about')} className="hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer">
+            <button
+              type="button"
+              onClick={() => onOpenSettings('about')}
+              className="hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer"
+            >
               About SearLok
             </button>
-            <button type="button" onClick={() => onOpenSettings('privacy')} className="hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer">
+            <button
+              type="button"
+              onClick={() => onOpenSettings('privacy')}
+              className="hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer"
+            >
               Privacy Policy
             </button>
-            <button type="button" onClick={() => onOpenSettings('terms')} className="hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer">
+            <button
+              type="button"
+              onClick={() => onOpenSettings('terms')}
+              className="hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer"
+            >
               Terms of Service
             </button>
           </div>
@@ -811,7 +1133,10 @@ export function ResultsPage({
                   type="button"
                   onClick={() => {
                     setSelectedImage(null);
-                    handleOpenSite(selectedImage.sourceUrl || selectedImage.imageUrl, selectedImage.title);
+                    handleOpenSite(
+                      selectedImage.sourceUrl || selectedImage.imageUrl,
+                      selectedImage.title
+                    );
                   }}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold cursor-pointer"
                 >

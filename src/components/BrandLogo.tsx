@@ -33,10 +33,13 @@ export function BrandLogo({
     lg: 'h-16 sm:h-20 md:h-24 w-auto',
   };
 
-  // Pure transparent logo with zero white layer or overlay box
+  const logoSrc = isDark
+    ? '/assets/brand/searlok-logo-dark.png'
+    : '/assets/brand/searlok-logo-light.png';
+
   return (
     <img
-      src="/assets/brand/searlok-logo-light.png"
+      src={logoSrc}
       alt="SearLok"
       className={`${fullHeights[size]} object-contain select-none ${className}`}
       draggable={false}

@@ -1,4 +1,4 @@
-export type SearchCategory = 'all' | 'web' | 'images' | 'videos' | 'news';
+export type SearchCategory = 'all' | 'ai' | 'web' | 'images' | 'videos' | 'news';
 
 export type SafeSearchLevel = 'strict' | 'moderate' | 'off';
 
@@ -60,6 +60,27 @@ export interface NewsResult {
 
 export type AnySearchResult = WebResult | ImageResult | VideoResult | NewsResult;
 
+export interface AiCitation {
+  title: string;
+  url: string;
+  domain: string;
+}
+
+export interface AiOverview {
+  summary: string;
+  bullets?: string[];
+  citations: AiCitation[];
+  followUpQuestions?: string[];
+  poweredBy: 'gemini' | 'knowledge-synthesis';
+}
+
+export interface RelatedQuestion {
+  question: string;
+  answer: string;
+  sourceTitle?: string;
+  sourceUrl?: string;
+}
+
 export interface SearchResponse<T = AnySearchResult> {
   query: string;
   category: SearchCategory;
@@ -69,6 +90,9 @@ export interface SearchResponse<T = AnySearchResult> {
   totalReturned: number;
   provider: string;
   results: T[];
+  aiOverview?: AiOverview;
+  relatedQuestions?: RelatedQuestion[];
+  relatedSearches?: string[];
 }
 
 export interface SearchPreferences {

@@ -1,10 +1,24 @@
-import { Clock, CornerDownLeft, ExternalLink, Search, Sparkles, TrendingUp, X } from 'lucide-react';
+import {
+  Calculator,
+  Clock,
+  CornerDownLeft,
+  Mic,
+  Search,
+  Sparkles,
+  TrendingUp,
+  X,
+} from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import {
+  runClientSuggestFallback,
+  tryEvaluateQuickAnswer,
+} from '../services/clientSearchFallback';
 
 interface SearchBarProps {
   value: string;
   onChange: (value: string) => void;
   onSubmit: (query: string) => void;
+  onAiSearch?: (query: string) => void;
   variant?: 'hero' | 'compact';
   showSuggestions: boolean;
   language: string;
@@ -18,16 +32,28 @@ interface SearchBarProps {
 interface SuggestionEntry {
   id: string;
   text: string;
-  type: 'history' | 'suggest' | 'trending';
+  type: 'history' | 'suggest' | 'trending' | 'instant';
+  sublabel?: string;
 }
 
-// In-memory cache for ultra-fast instant suggestion lookups
+interface SpeechRecognitionInstance {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  start: () => void;
+  stop: () => void;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+}
+
 const suggestCache = new Map<string, string[]>();
 
 export function SearchBar({
   value,
   onChange,
   onSubmit,
+  onAiSearch,
   variant = 'hero',
   showSuggestions,
   language,
@@ -35,18 +61,27 @@ export function SearchBar({
   recentHistory,
   onRemoveHistory,
   autoFocus = false,
-  placeholder = 'Search the web...',
+  placeholder = 'Search the web or ask AI...',
 }: SearchBarProps) {
   const [liveSuggestions, setLiveSuggestions] = useState<string[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [isFocused, setIsFocused] = useState(false);
+  const [isListening, setIsListening] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const listboxId = useId();
 
-  // Instant autocomplete query with local caching and fast 60ms debounce
+  const speechSupported =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as Record<string, unknown>).SpeechRecognition ||
+        (window as unknown as Record<string, unknown>).webkitSpeechRecognition
+    );
+
+  // Instant autocomplete query with local cache + CORS fallback if /api/suggest fails
   useEffect(() => {
     const trimmed = value.trim();
     if (!showSuggestions || !isFocused) {
@@ -77,17 +112,32 @@ export function SearchBar({
         const res = await fetch(`/api/suggest?${params.toString()}`, {
           signal: controller.signal,
         });
-        if (!res.ok) return;
-        const data = (await res.json()) as { suggestions?: string[] };
-        if (Array.isArray(data.suggestions)) {
-          const results = data.suggestions.slice(0, 8);
+        const contentType = res.headers.get('content-type') || '';
+        let results: string[] = [];
+
+        if (res.ok && contentType.includes('application/json')) {
+          const data = (await res.json()) as { suggestions?: string[] };
+          if (Array.isArray(data.suggestions)) {
+            results = data.suggestions.slice(0, 8);
+          }
+        }
+
+        if (results.length === 0) {
+          results = await runClientSuggestFallback(trimmed);
+        }
+
+        if (!controller.signal.aborted && results.length > 0) {
           suggestCache.set(cacheKey, results);
           setLiveSuggestions(results);
         }
-      } catch {
-        // Ignore aborted requests
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        const fb = await runClientSuggestFallback(trimmed);
+        if (!controller.signal.aborted) {
+          setLiveSuggestions(fb);
+        }
       }
-    }, 60);
+    }, 65);
 
     return () => {
       window.clearTimeout(timer);
@@ -95,8 +145,8 @@ export function SearchBar({
     };
   }, [value, showSuggestions, isFocused, language, region]);
 
-  // Build combined suggestions: matching recent history + live suggest items
   const trimmedLower = value.trim().toLowerCase();
+  const quickAnswer = trimmedLower ? tryEvaluateQuickAnswer(value) : null;
 
   const matchingHistory = (showSuggestions ? recentHistory : [])
     .filter((h) => (trimmedLower ? h.toLowerCase().includes(trimmedLower) : true))
@@ -104,6 +154,15 @@ export function SearchBar({
 
   const items: SuggestionEntry[] = [];
   const seen = new Set<string>();
+
+  if (quickAnswer) {
+    items.push({
+      id: `inst-${quickAnswer.answer}`,
+      text: quickAnswer.answer,
+      sublabel: quickAnswer.label,
+      type: 'instant',
+    });
+  }
 
   for (const h of matchingHistory) {
     const k = h.toLowerCase().trim();
@@ -121,13 +180,12 @@ export function SearchBar({
     }
   }
 
-  // Fallback trending topics if focused and empty
   if (items.length === 0 && isFocused && !trimmedLower) {
     const trendingList = [
-      'Artificial Intelligence updates',
-      'Global weather forecast',
-      'Technology innovations 2026',
-      'Space exploration news',
+      'Artificial intelligence breakthroughs 2026',
+      'Global climate & weather updates',
+      'Space exploration missions',
+      'Modern web architecture guide',
     ];
     for (const t of trendingList) {
       items.push({ id: `trend-${t}`, text: t, type: 'trending' });
@@ -148,9 +206,47 @@ export function SearchBar({
     return () => document.removeEventListener('mousedown', onOutsideClick);
   }, []);
 
+  const handleVoiceSearch = () => {
+    if (!speechSupported) return;
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const SpeechCtor =
+      (window as unknown as Record<string, new () => SpeechRecognitionInstance>).SpeechRecognition ||
+      (window as unknown as Record<string, new () => SpeechRecognitionInstance>)
+        .webkitSpeechRecognition;
+
+    if (!SpeechCtor) return;
+
+    const recognition = new SpeechCtor();
+    recognition.lang = language || 'en-US';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+      if (transcript) {
+        onChange(transcript);
+        setIsOpen(false);
+        onSubmit(transcript);
+      }
+    };
+    recognition.onerror = () => setIsListening(false);
+    recognition.onend = () => setIsListening(false);
+
+    recognitionRef.current = recognition;
+    setIsListening(true);
+    recognition.start();
+  };
+
   const handleFormSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const target = activeIndex >= 0 && items[activeIndex] ? items[activeIndex].text : value;
+    const selected = activeIndex >= 0 && items[activeIndex] ? items[activeIndex] : null;
+    const target =
+      selected && selected.type !== 'instant' ? selected.text : value;
     const cleaned = target.trim();
     if (!cleaned) return;
     setIsOpen(false);
@@ -179,15 +275,19 @@ export function SearchBar({
       setActiveIndex(-1);
     } else if (e.key === 'Tab' && dropdownVisible && activeIndex >= 0 && items[activeIndex]) {
       e.preventDefault();
-      onChange(items[activeIndex].text);
+      if (items[activeIndex].type !== 'instant') {
+        onChange(items[activeIndex].text);
+      }
     }
   };
 
-  const handleSelectSuggestion = (text: string) => {
+  const handleSelectSuggestion = (item: SuggestionEntry) => {
+    const queryToRun = item.type === 'instant' ? value.trim() : item.text;
+    if (!queryToRun) return;
     setIsOpen(false);
     setActiveIndex(-1);
-    onChange(text);
-    onSubmit(text);
+    onChange(queryToRun);
+    onSubmit(queryToRun);
     inputRef.current?.blur();
   };
 
@@ -252,9 +352,42 @@ export function SearchBar({
             type="button"
             onClick={handleClear}
             aria-label="Clear search input"
-            className="flex items-center justify-center w-8 h-8 mr-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0 cursor-pointer"
+            className="flex items-center justify-center w-8 h-8 mr-0.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
+          </button>
+        )}
+
+        {speechSupported && (
+          <button
+            type="button"
+            onClick={handleVoiceSearch}
+            title={isListening ? 'Listening... click to stop' : 'Voice search'}
+            aria-label="Voice search"
+            className={`flex items-center justify-center w-8 h-8 mr-1 rounded-lg transition-colors shrink-0 cursor-pointer ${
+              isListening
+                ? 'bg-red-600 text-white'
+                : 'text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+            }`}
+          >
+            <Mic className="w-4 h-4" />
+          </button>
+        )}
+
+        {onAiSearch && value.trim().length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setIsOpen(false);
+              onAiSearch(value.trim());
+            }}
+            title="Answer with SearLok AI Mode"
+            className={`hidden sm:inline-flex items-center gap-1 shrink-0 font-semibold border border-zinc-200 dark:border-zinc-700 bg-zinc-100/90 hover:bg-zinc-200/80 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-100 transition-colors cursor-pointer whitespace-nowrap ${
+              isHero ? 'h-9 px-3 mr-1.5 rounded-xl text-xs' : 'h-8 px-2.5 mr-1.5 rounded-lg text-xs'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
+            <span>AI Mode</span>
           </button>
         )}
 
@@ -280,7 +413,7 @@ export function SearchBar({
         >
           {!trimmedLower && (
             <div className="px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
-              {matchingHistory.length > 0 ? 'Recent Searches' : 'Popular Searches'}
+              {matchingHistory.length > 0 ? 'Recent Searches' : 'Trending Searches'}
             </div>
           )}
 
@@ -296,16 +429,20 @@ export function SearchBar({
                   onMouseEnter={() => setActiveIndex(idx)}
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    handleSelectSuggestion(item.text);
+                    handleSelectSuggestion(item);
                   }}
                   className={`flex items-center justify-between gap-3 px-4 py-2.5 text-sm cursor-pointer transition-colors ${
-                    isActive
-                      ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-950 dark:text-white font-medium'
-                      : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/60'
+                    item.type === 'instant'
+                      ? 'bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200 font-semibold'
+                      : isActive
+                        ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-950 dark:text-white font-medium'
+                        : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/60'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    {item.type === 'history' ? (
+                    {item.type === 'instant' ? (
+                      <Calculator className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    ) : item.type === 'history' ? (
                       <Clock className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" />
                     ) : item.type === 'trending' ? (
                       <TrendingUp className="w-4 h-4 text-red-500 shrink-0" />
@@ -314,7 +451,16 @@ export function SearchBar({
                     )}
 
                     <span className="truncate">
-                      {trimmedLower && item.text.toLowerCase().startsWith(trimmedLower) ? (
+                      {item.type === 'instant' ? (
+                        <span className="flex items-center gap-2">
+                          <span>{item.text}</span>
+                          {item.sublabel && (
+                            <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                              · {item.sublabel}
+                            </span>
+                          )}
+                        </span>
+                      ) : trimmedLower && item.text.toLowerCase().startsWith(trimmedLower) ? (
                         <>
                           <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                             {item.text.slice(0, trimmedLower.length)}

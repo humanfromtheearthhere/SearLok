@@ -3,33 +3,28 @@ import {
   ArrowRight,
   BookOpen,
   Check,
-  ChevronDown,
   Copy,
   Download,
-  ExternalLink,
   EyeOff,
   Globe,
   HardDrive,
-  Info,
   Lock,
-  Minus,
   MoreVertical,
   Plus,
   Printer,
   RefreshCw,
   Search,
-  Shield,
+  Send,
   ShieldCheck,
   Smartphone,
   Sparkles,
-  Trash2,
-  Volume2,
+  Star,
   X,
   Youtube,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
 export interface BrowserTab {
   id: string;
@@ -39,6 +34,8 @@ export interface BrowserTab {
   isIncognito: boolean;
   viewMode: 'live' | 'reader';
   zoom: number;
+  history: string[];
+  historyIndex: number;
 }
 
 interface InAppBrowserProps {
@@ -66,13 +63,63 @@ interface DownloadedItem {
   type: 'html' | 'app' | 'media';
 }
 
+interface BookmarkItem {
+  url: string;
+  title: string;
+}
+
+interface CopilotMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+const BOOKMARKS_KEY = 'searlok_browser_bookmarks';
+
+function extractHostname(u: string): string {
+  try {
+    return new URL(u).hostname.replace(/^www\./, '');
+  } catch {
+    return u;
+  }
+}
+
+function buildFavicon(u: string): string {
+  const host = extractHostname(u);
+  if (!host) return '';
+  return `https://icons.duckduckgo.com/ip3/${encodeURIComponent(host)}.ico`;
+}
+
+function HighlightMatches({ text, query }: { text: string; query: string }) {
+  const q = query.trim();
+  if (!q) return <>{text}</>;
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`(${escaped})`, 'gi');
+  const parts = text.split(regex);
+  return (
+    <>
+      {parts.map((part, idx) =>
+        idx % 2 === 1 ? (
+          <mark
+            key={idx}
+            className="bg-amber-300/80 dark:bg-amber-500/40 text-zinc-950 dark:text-white rounded-xs px-0.5"
+          >
+            {part}
+          </mark>
+        ) : (
+          <Fragment key={idx}>{part}</Fragment>
+        )
+      )}
+    </>
+  );
+}
+
 export function InAppBrowser({
   initialUrl,
   initialTitle,
   onClose,
   isDark,
 }: InAppBrowserProps) {
-  // Tabs State (Rapid tab switching)
   const [tabs, setTabs] = useState<BrowserTab[]>([
     {
       id: 'tab-1',
@@ -82,20 +129,19 @@ export function InAppBrowser({
       isIncognito: false,
       viewMode: 'live',
       zoom: 100,
+      history: [initialUrl],
+      historyIndex: 0,
     },
   ]);
   const [activeTabId, setActiveTabId] = useState<string>('tab-1');
-
   const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
 
-  // Address Bar State
   const [inputUrl, setInputUrl] = useState(activeTab?.url || initialUrl);
   const [isEditingUrl, setIsEditingUrl] = useState(false);
   const [copied, setCopied] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Modals & Panels
   const [menuOpen, setMenuOpen] = useState(false);
   const [securityModalOpen, setSecurityModalOpen] = useState(false);
   const [downloadsModalOpen, setDownloadsModalOpen] = useState(false);
@@ -106,7 +152,22 @@ export function InAppBrowser({
   const [findQuery, setFindQuery] = useState('');
   const [appInstalledNotice, setAppInstalledNotice] = useState<string | null>(null);
 
-  // Downloads / Installed Apps List
+  // Edge Copilot Sidebar State
+  const [copilotOpen, setCopilotOpen] = useState(false);
+  const [copilotInput, setCopilotInput] = useState('');
+  const [copilotLoading, setCopilotLoading] = useState(false);
+  const [copilotMessages, setCopilotMessages] = useState<CopilotMessage[]>([]);
+
+  // Bookmarks persisted in localStorage
+  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() => {
+    try {
+      const raw = localStorage.getItem(BOOKMARKS_KEY);
+      return raw ? (JSON.parse(raw) as BookmarkItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
   const [downloads, setDownloads] = useState<DownloadedItem[]>([
     {
       id: 'dl-1',
@@ -118,40 +179,27 @@ export function InAppBrowser({
     },
   ]);
 
-  // Reader data cache per tab
   const [readerCache, setReaderCache] = useState<Record<string, ReaderData>>({});
   const [readerLoading, setReaderLoading] = useState(false);
 
   const menuRef = useRef<HTMLDivElement>(null);
   const omniboxInputRef = useRef<HTMLInputElement>(null);
 
-  function extractHostname(u: string): string {
-    try {
-      return new URL(u).hostname.replace(/^www\./, '');
-    } catch {
-      return u;
-    }
-  }
-
-  function buildFavicon(u: string): string {
-    const host = extractHostname(u);
-    if (!host) return '';
-    return `https://icons.duckduckgo.com/ip3/${encodeURIComponent(host)}.ico`;
-  }
-
   const isYouTube =
-    activeTab?.url.includes('youtube.com') ||
-    activeTab?.url.includes('youtu.be');
+    activeTab?.url.includes('youtube.com') || activeTab?.url.includes('youtu.be');
 
-  // Sync address bar when active tab changes
+  const isBookmarked = bookmarks.some((b) => b.url === activeTab?.url);
+  const canGoBack = (activeTab?.historyIndex || 0) > 0;
+  const canGoForward =
+    activeTab && activeTab.historyIndex < activeTab.history.length - 1;
+
   useEffect(() => {
     if (activeTab) {
       setInputUrl(activeTab.url);
       setIsLoading(true);
     }
-  }, [activeTabId, activeTab]);
+  }, [activeTabId, activeTab?.url]);
 
-  // Close menus on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
@@ -162,7 +210,30 @@ export function InAppBrowser({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Keyboard navigation
+  const handleCreateNewTab = useCallback(
+    (
+      incognito = false,
+      targetUrl = 'https://en.wikipedia.org/wiki/Main_Page'
+    ) => {
+      const newId = `tab-${Date.now()}`;
+      const newTab: BrowserTab = {
+        id: newId,
+        url: targetUrl,
+        title: incognito ? 'Private Tab' : extractHostname(targetUrl),
+        favicon: buildFavicon(targetUrl),
+        isIncognito: incognito,
+        viewMode: 'live',
+        zoom: 100,
+        history: [targetUrl],
+        historyIndex: 0,
+      };
+      setTabs((prev) => [...prev, newTab]);
+      setActiveTabId(newId);
+      setMenuOpen(false);
+    },
+    []
+  );
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -170,10 +241,11 @@ export function InAppBrowser({
         else if (downloadsModalOpen) setDownloadsModalOpen(false);
         else if (menuOpen) setMenuOpen(false);
         else if (findBarOpen) setFindBarOpen(false);
+        else if (copilotOpen) setCopilotOpen(false);
         else onClose();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 't') {
         e.preventDefault();
-        handleCreateNewTab();
+        handleCreateNewTab(false);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         setFindBarOpen((prev) => !prev);
@@ -181,24 +253,15 @@ export function InAppBrowser({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [securityModalOpen, downloadsModalOpen, menuOpen, findBarOpen, onClose]);
-
-  // Tab Operations
-  const handleCreateNewTab = (incognito = false, targetUrl = 'https://en.wikipedia.org/wiki/Special:Search?search=explore') => {
-    const newId = `tab-${Date.now()}`;
-    const newTab: BrowserTab = {
-      id: newId,
-      url: targetUrl,
-      title: incognito ? 'Private Tab' : extractHostname(targetUrl),
-      favicon: buildFavicon(targetUrl),
-      isIncognito: incognito,
-      viewMode: 'live',
-      zoom: 100,
-    };
-    setTabs((prev) => [...prev, newTab]);
-    setActiveTabId(newId);
-    setMenuOpen(false);
-  };
+  }, [
+    securityModalOpen,
+    downloadsModalOpen,
+    menuOpen,
+    findBarOpen,
+    copilotOpen,
+    onClose,
+    handleCreateNewTab,
+  ]);
 
   const handleCloseTab = (tabId: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -219,7 +282,6 @@ export function InAppBrowser({
     );
   };
 
-  // Navigate to URL or Search
   const handleNavigate = (rawInput: string) => {
     let final = rawInput.trim();
     if (!final) return;
@@ -232,10 +294,16 @@ export function InAppBrowser({
       }
     }
 
+    const nextHistory = activeTab.history
+      .slice(0, activeTab.historyIndex + 1)
+      .concat(final);
+
     handleUpdateActiveTab({
       url: final,
       title: extractHostname(final),
       favicon: buildFavicon(final),
+      history: nextHistory,
+      historyIndex: nextHistory.length - 1,
     });
     setInputUrl(final);
     setIsEditingUrl(false);
@@ -243,12 +311,62 @@ export function InAppBrowser({
     setReloadKey((prev) => prev + 1);
   };
 
-  // Reader Mode
+  const handleBack = () => {
+    if (!canGoBack) return;
+    const nextIdx = activeTab.historyIndex - 1;
+    const targetUrl = activeTab.history[nextIdx];
+    handleUpdateActiveTab({
+      url: targetUrl,
+      title: extractHostname(targetUrl),
+      favicon: buildFavicon(targetUrl),
+      historyIndex: nextIdx,
+    });
+    setIsLoading(true);
+    setReloadKey((prev) => prev + 1);
+  };
+
+  const handleForward = () => {
+    if (!canGoForward) return;
+    const nextIdx = activeTab.historyIndex + 1;
+    const targetUrl = activeTab.history[nextIdx];
+    handleUpdateActiveTab({
+      url: targetUrl,
+      title: extractHostname(targetUrl),
+      favicon: buildFavicon(targetUrl),
+      historyIndex: nextIdx,
+    });
+    setIsLoading(true);
+    setReloadKey((prev) => prev + 1);
+  };
+
+  const handleToggleBookmark = () => {
+    if (!activeTab?.url) return;
+    setBookmarks((prev) => {
+      const exists = prev.some((b) => b.url === activeTab.url);
+      const next = exists
+        ? prev.filter((b) => b.url !== activeTab.url)
+        : [{ url: activeTab.url, title: activeTab.title || extractHostname(activeTab.url) }, ...prev].slice(0, 20);
+      try {
+        localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  // Reader Mode fetch with safe JSON check
   useEffect(() => {
     if (activeTab?.viewMode === 'reader' && !readerCache[activeTab.url] && !readerLoading) {
       setReaderLoading(true);
       fetch(`/api/proxy-reader?url=${encodeURIComponent(activeTab.url)}`)
-        .then((res) => res.json())
+        .then(async (res) => {
+          const ct = res.headers.get('content-type') || '';
+          if (res.ok && ct.includes('application/json')) {
+            return (await res.json()) as ReaderData;
+          }
+          throw new Error('Fallback reader');
+        })
         .then((data) => {
           setReaderCache((prev) => ({ ...prev, [activeTab.url]: data }));
         })
@@ -258,7 +376,10 @@ export function InAppBrowser({
             [activeTab.url]: {
               title: activeTab.title,
               siteName: extractHostname(activeTab.url),
-              paragraphs: ['Full reader mode is loading text from the active domain.'],
+              paragraphs: [
+                `Viewing "${activeTab.title}" inside SearLok Reader.`,
+                'Switch to Live Web view at the top right to interact with dynamic media or login forms on this site.',
+              ],
             },
           }));
         })
@@ -266,10 +387,80 @@ export function InAppBrowser({
     }
   }, [activeTab?.viewMode, activeTab?.url, activeTab?.title, readerCache, readerLoading]);
 
-  // Install / Download Web App
+  const handleAskCopilot = async (questionText: string) => {
+    const q = questionText.trim();
+    if (!q || copilotLoading) return;
+
+    setCopilotMessages((prev) => [
+      ...prev,
+      { id: `u-${Date.now()}`, role: 'user', text: q },
+    ]);
+    setCopilotInput('');
+    setCopilotLoading(true);
+
+    try {
+      let readerInfo = readerCache[activeTab.url];
+      if (!readerInfo) {
+        try {
+          const r = await fetch(`/api/proxy-reader?url=${encodeURIComponent(activeTab.url)}`);
+          const ct = r.headers.get('content-type') || '';
+          if (r.ok && ct.includes('application/json')) {
+            readerInfo = (await r.json()) as ReaderData;
+            setReaderCache((prev) => ({ ...prev, [activeTab.url]: readerInfo }));
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      const pageContext = readerInfo
+        ? `${readerInfo.title} (${readerInfo.siteName}): ${readerInfo.paragraphs.slice(0, 6).join(' ')}`
+        : `${activeTab.title} (${activeTab.url})`;
+
+      const res = await fetch('/api/ai-answer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: activeTab.title || activeTab.url,
+          followUp: q,
+          pageContext,
+        }),
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        const data = (await res.json()) as { answer?: string };
+        setCopilotMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            text:
+              data.answer ||
+              `Summary of ${extractHostname(activeTab.url)}: Switch to Reader Mode to inspect clean extracted text from this page.`,
+          },
+        ]);
+        return;
+      }
+      throw new Error('Non-JSON');
+    } catch {
+      const readerInfo = readerCache[activeTab.url];
+      const fallbackText = readerInfo?.paragraphs?.[0]
+        ? `Summary from ${readerInfo.siteName}: ${readerInfo.paragraphs[0]}`
+        : `You are viewing ${activeTab.title} (${extractHostname(activeTab.url)}). Use Reader Mode for clean extracted article text or ask another question.`;
+      setCopilotMessages((prev) => [
+        ...prev,
+        { id: `a-${Date.now()}`, role: 'assistant', text: fallbackText },
+      ]);
+    } finally {
+      setCopilotLoading(false);
+    }
+  };
+
   const handleInstallApp = () => {
     const site = extractHostname(activeTab.url);
-    const appName = isYouTube ? 'YouTube Web App' : `${site.charAt(0).toUpperCase() + site.slice(1)} App`;
+    const appName = isYouTube
+      ? 'YouTube Web App'
+      : `${site.charAt(0).toUpperCase() + site.slice(1)} App`;
     const newDownload: DownloadedItem = {
       id: `app-${Date.now()}`,
       name: appName,
@@ -279,11 +470,10 @@ export function InAppBrowser({
       type: 'app',
     };
     setDownloads((prev) => [newDownload, ...prev]);
-    setAppInstalledNotice(`${appName} installed! Accessible in your In-App App Launcher.`);
+    setAppInstalledNotice(`${appName} installed! Launch anytime from Downloads History.`);
     setTimeout(() => setAppInstalledNotice(null), 3500);
   };
 
-  // Save Page / Download HTML
   const handleDownloadPage = () => {
     const host = extractHostname(activeTab.url);
     const fileName = `${host.replace(/[^a-z0-9]/gi, '_')}-offline.html`;
@@ -299,10 +489,9 @@ export function InAppBrowser({
     setDownloadsModalOpen(true);
     setMenuOpen(false);
 
-    // Trigger browser download of current proxy content
     const blob = new Blob(
       [
-        `<!doctype html><html><head><meta charset="utf-8"><title>${activeTab.title}</title></head><body><h1>${activeTab.title}</h1><p>Saved offline via SearLok In-App Browser from <a href="${activeTab.url}">${activeTab.url}</a>.</p></body></html>`,
+        `<!doctype html><html><head><meta charset="utf-8"><title>${activeTab.title}</title></head><body><h1>${activeTab.title}</h1><p>Saved offline via SearLok Browser from <a href="${activeTab.url}">${activeTab.url}</a>.</p></body></html>`,
       ],
       { type: 'text/html' }
     );
@@ -316,7 +505,6 @@ export function InAppBrowser({
     URL.revokeObjectURL(downloadUrl);
   };
 
-  // Zoom Controls
   const handleZoom = (delta: number) => {
     const current = activeTab?.zoom || 100;
     const next = Math.max(50, Math.min(200, current + delta));
@@ -328,6 +516,17 @@ export function InAppBrowser({
     setMenuOpen(false);
   };
 
+  const activeReaderData = readerCache[activeTab.url];
+  const findCount =
+    findQuery.trim() && activeReaderData
+      ? activeReaderData.paragraphs.reduce((acc, p) => {
+          const matches = p
+            .toLowerCase()
+            .split(findQuery.trim().toLowerCase()).length - 1;
+          return acc + Math.max(0, matches);
+        }, 0)
+      : 0;
+
   const proxyViewUrl = `/api/proxy-view?url=${encodeURIComponent(activeTab?.url || initialUrl)}`;
 
   return (
@@ -335,11 +534,10 @@ export function InAppBrowser({
       role="dialog"
       aria-modal="true"
       aria-label="SearLok Web Browser"
-      className="fixed inset-0 z-50 flex flex-col bg-zinc-950/80 backdrop-blur-md animate-fade-in select-none"
+      data-theme={isDark ? 'dark' : 'light'}
+      className="fixed inset-0 z-50 flex flex-col bg-zinc-950/85 backdrop-blur-md animate-fade-in select-none"
     >
-      {/* ------------------------------------------------------------------ */}
-      {/* ZONE 1: Chrome-Like Multi-Tab Strip Across Top                     */}
-      {/* ------------------------------------------------------------------ */}
+      {/* ZONE 1: Chrome-Like Multi-Tab Strip */}
       <div className="w-full bg-zinc-900 dark:bg-[#0D0F16] border-b border-zinc-800/80 pt-1.5 px-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
         {tabs.map((tab) => {
           const isActive = tab.id === activeTabId;
@@ -355,10 +553,9 @@ export function InAppBrowser({
                   : 'bg-zinc-800/60 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 border-transparent'
               }`}
             >
-              {/* Favicon or Incognito icon */}
               {tab.isIncognito ? (
                 <EyeOff className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-              ) : tab.url.includes('youtube.com') ? (
+              ) : tab.url.includes('youtube.com') || tab.url.includes('youtu.be') ? (
                 <Youtube className="w-3.5 h-3.5 text-red-600 shrink-0" />
               ) : tab.favicon ? (
                 <img
@@ -373,7 +570,6 @@ export function InAppBrowser({
 
               <span className="truncate flex-1 font-medium">{tab.title}</span>
 
-              {/* Close Tab Button */}
               <button
                 type="button"
                 onClick={(e) => handleCloseTab(tab.id, e)}
@@ -386,7 +582,6 @@ export function InAppBrowser({
           );
         })}
 
-        {/* Plus: Open New Tab */}
         <button
           type="button"
           onClick={() => handleCreateNewTab(false)}
@@ -396,7 +591,6 @@ export function InAppBrowser({
           <Plus className="w-4 h-4" />
         </button>
 
-        {/* Incognito New Tab Button */}
         <button
           type="button"
           onClick={() => handleCreateNewTab(true)}
@@ -408,7 +602,6 @@ export function InAppBrowser({
 
         <div className="flex-1" />
 
-        {/* Global Close Window */}
         <button
           type="button"
           onClick={onClose}
@@ -419,18 +612,34 @@ export function InAppBrowser({
         </button>
       </div>
 
-      {/* ------------------------------------------------------------------ */}
-      {/* ZONE 2: Chrome Omnibox, Navigation Controls & Three Dots           */}
-      {/* ------------------------------------------------------------------ */}
+      {/* ZONE 2: Chrome Omnibox, Back/Forward/Reload, Copilot & Three Dots */}
       <div
-        className={`w-full border-b px-3 sm:px-5 py-2 flex items-center justify-between gap-3 shrink-0 shadow-xs transition-colors ${
+        className={`w-full border-b px-3 sm:px-5 py-2 flex items-center justify-between gap-2 sm:gap-3 shrink-0 shadow-xs transition-colors ${
           activeTab?.isIncognito
             ? 'bg-purple-950 text-purple-100 border-purple-900/60'
             : 'bg-white dark:bg-[#161A24] text-zinc-800 dark:text-zinc-200 border-zinc-200 dark:border-zinc-800'
         }`}
       >
-        {/* Navigation Arrows & Refresh */}
-        <div className="flex items-center gap-1">
+        {/* Back / Forward / Reload */}
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            disabled={!canGoBack}
+            onClick={handleBack}
+            title="Back"
+            className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            disabled={!canGoForward}
+            onClick={handleForward}
+            title="Forward"
+            className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+          >
+            <ArrowRight className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -444,8 +653,8 @@ export function InAppBrowser({
           </button>
         </div>
 
-        {/* Omnibox (Address & Search Bar with Site Security & App Download) */}
-        <div className="flex-1 max-w-3xl mx-auto flex items-center">
+        {/* Omnibox */}
+        <div className="flex-1 max-w-3xl mx-auto flex items-center min-w-0">
           <div
             className={`w-full flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs sm:text-sm transition-all ${
               activeTab?.isIncognito
@@ -453,12 +662,11 @@ export function InAppBrowser({
                 : 'bg-zinc-100 dark:bg-[#1A1F2B] border-zinc-200/90 dark:border-zinc-700/80 text-zinc-800 dark:text-zinc-200 focus-within:ring-2 focus-within:ring-red-600/20 focus-within:border-red-600'
             }`}
           >
-            {/* Connection Security Lock Button */}
             <button
               type="button"
               onClick={() => setSecurityModalOpen(true)}
               title="View site information and security"
-              className="inline-flex items-center gap-1.5 px-1 py-0.5 rounded hover:bg-zinc-200 dark:hover:bg-zinc-700 text-emerald-600 dark:text-emerald-400 font-medium transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-1 py-0.5 rounded hover:bg-zinc-200 dark:hover:bg-zinc-700 text-emerald-600 dark:text-emerald-400 font-medium transition-colors cursor-pointer shrink-0"
             >
               <Lock className="w-3.5 h-3.5" />
               <span className="hidden md:inline text-[11px] font-semibold tracking-wide">
@@ -466,7 +674,6 @@ export function InAppBrowser({
               </span>
             </button>
 
-            {/* Editable or Display Address */}
             {isEditingUrl ? (
               <input
                 ref={omniboxInputRef}
@@ -478,7 +685,7 @@ export function InAppBrowser({
                   if (e.key === 'Enter') handleNavigate(inputUrl);
                   else if (e.key === 'Escape') setIsEditingUrl(false);
                 }}
-                className="flex-1 bg-transparent border-0 outline-none font-mono text-xs text-zinc-900 dark:text-zinc-100"
+                className="flex-1 min-w-0 bg-transparent border-0 outline-none font-mono text-xs text-zinc-900 dark:text-zinc-100"
                 autoFocus
               />
             ) : (
@@ -487,7 +694,7 @@ export function InAppBrowser({
                   setIsEditingUrl(true);
                   setTimeout(() => omniboxInputRef.current?.select(), 50);
                 }}
-                className="flex-1 flex items-center gap-1.5 truncate cursor-text"
+                className="flex-1 min-w-0 flex items-center gap-1.5 truncate cursor-text"
               >
                 {isYouTube ? (
                   <span className="inline-flex items-center gap-1 text-red-600 font-bold shrink-0">
@@ -505,7 +712,21 @@ export function InAppBrowser({
               </div>
             )}
 
-            {/* In the website domain: Show Download / Install App Button */}
+            {/* Bookmark Star */}
+            <button
+              type="button"
+              onClick={handleToggleBookmark}
+              title={isBookmarked ? 'Remove bookmark' : 'Bookmark this site'}
+              className={`p-1 rounded transition-colors cursor-pointer shrink-0 ${
+                isBookmarked
+                  ? 'text-amber-500'
+                  : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
+              }`}
+            >
+              <Star className={`w-3.5 h-3.5 ${isBookmarked ? 'fill-current' : ''}`} />
+            </button>
+
+            {/* Download / Install App Button inside Domain Bar */}
             <button
               type="button"
               onClick={handleInstallApp}
@@ -518,7 +739,6 @@ export function InAppBrowser({
               </span>
             </button>
 
-            {/* Copy URL */}
             <button
               type="button"
               onClick={() => {
@@ -527,16 +747,15 @@ export function InAppBrowser({
                 setTimeout(() => setCopied(false), 2000);
               }}
               title="Copy URL"
-              className="p-1 rounded text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer"
+              className="p-1 rounded text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer shrink-0"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
             </button>
           </div>
         </div>
 
-        {/* Right Action Tools: Reader Mode + Chrome-like Three Dots */}
-        <div className="flex items-center gap-1.5 shrink-0 relative" ref={menuRef}>
-          {/* Reader Mode Toggle */}
+        {/* Right Action Tools: Reader Mode + Edge Copilot + Chrome Three Dots */}
+        <div className="flex items-center gap-1 shrink-0 relative" ref={menuRef}>
           <button
             type="button"
             onClick={() =>
@@ -554,7 +773,20 @@ export function InAppBrowser({
             <BookOpen className="w-4 h-4" />
           </button>
 
-          {/* Chrome-like Three-Dots Button */}
+          <button
+            type="button"
+            onClick={() => setCopilotOpen((prev) => !prev)}
+            title="SearLok AI Copilot"
+            className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              copilotOpen
+                ? 'bg-red-600 text-white'
+                : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Copilot</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setMenuOpen((prev) => !prev)}
@@ -567,12 +799,8 @@ export function InAppBrowser({
             <MoreVertical className="w-4 h-4" />
           </button>
 
-          {/* ---------------------------------------------------------------- */}
-          {/* Chrome-Style Three Dots Dropdown Menu                             */}
-          {/* ---------------------------------------------------------------- */}
           {menuOpen && (
             <div className="absolute right-0 top-full mt-2 w-72 bg-white dark:bg-[#14171F] border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl z-50 py-2 text-xs sm:text-sm text-zinc-800 dark:text-zinc-200 divide-y divide-zinc-100 dark:divide-zinc-800/80 animate-in fade-in duration-150">
-              {/* Tab Management */}
               <div className="py-1">
                 <button
                   type="button"
@@ -595,11 +823,23 @@ export function InAppBrowser({
                     <EyeOff className="w-4 h-4" />
                     <span>New Incognito Tab</span>
                   </div>
-                  <span className="text-xs text-zinc-400 font-mono">Ctrl+Shift+N</span>
+                  <span className="text-xs text-zinc-400 font-mono">Private</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCopilotOpen(true);
+                    setMenuOpen(false);
+                    void handleAskCopilot('Summarize this page');
+                  }}
+                  className="w-full px-4 py-2 flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 text-red-600" />
+                  <span>Summarize with AI Copilot</span>
                 </button>
               </div>
 
-              {/* Translate, Downloads & Offline */}
               <div className="py-1">
                 <button
                   type="button"
@@ -634,13 +874,12 @@ export function InAppBrowser({
                     <HardDrive className="w-4 h-4 text-zinc-500" />
                     <span>Downloads History</span>
                   </div>
-                  <span className="text-[11px] bg-red-100 dark:bg-red-950 text-red-600 dark:text-red-400 px-1.5 py-0.5 rounded-full font-bold">
+                  <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
                     {downloads.length}
                   </span>
                 </button>
               </div>
 
-              {/* Zoom & Search */}
               <div className="py-1">
                 <div className="px-4 py-1.5 flex items-center justify-between">
                   <span className="text-zinc-600 dark:text-zinc-400">Zoom</span>
@@ -690,7 +929,6 @@ export function InAppBrowser({
                 </button>
               </div>
 
-              {/* Security & Settings */}
               <div className="py-1">
                 <button
                   type="button"
@@ -701,7 +939,7 @@ export function InAppBrowser({
                   className="w-full px-4 py-2 flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
                 >
                   <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                  <span>Site Security & Permissions</span>
+                  <span>Site Security &amp; Permissions</span>
                 </button>
 
                 <button
@@ -718,17 +956,35 @@ export function InAppBrowser({
         </div>
       </div>
 
-      {/* ------------------------------------------------------------------ */}
-      {/* ZONE 3: Optional Chrome Translate Banner                          */}
-      {/* ------------------------------------------------------------------ */}
+      {/* Bookmarks Strip (when user has bookmarked sites) */}
+      {bookmarks.length > 0 && (
+        <div className="w-full bg-zinc-50 dark:bg-[#11141C] border-b border-zinc-200 dark:border-zinc-800 px-3 sm:px-5 py-1 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs shrink-0">
+          {bookmarks.slice(0, 8).map((bm) => (
+            <button
+              key={bm.url}
+              type="button"
+              onClick={() => handleNavigate(bm.url)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md hover:bg-zinc-200/70 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Star className="w-3 h-3 text-amber-500 fill-current shrink-0" />
+              <span className="truncate max-w-[140px]">{bm.title}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Optional Chrome Translate Banner */}
       {translateBannerOpen && (
-        <div className="w-full bg-blue-50 dark:bg-blue-950/60 border-b border-blue-200 dark:border-blue-900/60 px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
+        <div className="w-full bg-blue-50 dark:bg-blue-950/60 border-b border-blue-200 dark:border-blue-900/60 px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm shrink-0">
           <div className="flex items-center gap-2 text-blue-950 dark:text-blue-100 font-medium">
             <Globe className="w-4 h-4 text-blue-600 dark:text-blue-400" />
             <span>Translate this page:</span>
             <select
               value={selectedLanguage}
-              onChange={(e) => setSelectedLanguage(e.target.value)}
+              onChange={(e) => {
+                setSelectedLanguage(e.target.value);
+                setIsTranslated(false);
+              }}
               className="px-2 py-1 rounded bg-white dark:bg-zinc-900 border border-blue-200 dark:border-blue-800 text-xs font-semibold"
             >
               <option value="Spanish">Spanish (Español)</option>
@@ -747,7 +1003,7 @@ export function InAppBrowser({
               onClick={() => setIsTranslated(true)}
               className="px-3 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs cursor-pointer shadow-xs"
             >
-              {isTranslated ? 'Translated!' : `Translate to ${selectedLanguage}`}
+              {isTranslated ? `Translated to ${selectedLanguage}` : `Translate to ${selectedLanguage}`}
             </button>
             <button
               type="button"
@@ -760,9 +1016,9 @@ export function InAppBrowser({
         </div>
       )}
 
-      {/* App Installed Success Toast */}
+      {/* App Installed Toast */}
       {appInstalledNotice && (
-        <div className="w-full bg-emerald-600 text-white px-4 py-2 flex items-center justify-between text-xs sm:text-sm font-semibold animate-in fade-in">
+        <div className="w-full bg-emerald-600 text-white px-4 py-2 flex items-center justify-between text-xs sm:text-sm font-semibold shrink-0">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4" />
             <span>{appInstalledNotice}</span>
@@ -777,114 +1033,223 @@ export function InAppBrowser({
         </div>
       )}
 
-      {/* ------------------------------------------------------------------ */}
-      {/* ZONE 4: Main Web Viewport (Live Web Iframe or Clean Reader)        */}
-      {/* ------------------------------------------------------------------ */}
-      <div className="flex-1 relative w-full h-full overflow-hidden bg-white dark:bg-[#0B0D11]">
-        {/* Incognito Notice Ribbon */}
-        {activeTab?.isIncognito && (
-          <div className="w-full bg-purple-950/95 text-purple-200 px-4 py-1.5 flex items-center justify-center gap-2 text-xs border-b border-purple-900/60 font-medium">
-            <EyeOff className="w-3.5 h-3.5 text-purple-400" />
-            <span>Incognito Mode: SearLok is not saving your browsing history or cookies for this tab.</span>
-          </div>
-        )}
+      {/* ZONE 4: Main Web Viewport + Optional Edge Copilot Drawer */}
+      <div className="flex-1 flex relative w-full h-full overflow-hidden bg-white dark:bg-[#0B0D11]">
+        <div className="flex-1 relative h-full overflow-hidden">
+          {activeTab?.isIncognito && (
+            <div className="w-full bg-purple-950/95 text-purple-200 px-4 py-1.5 flex items-center justify-center gap-2 text-xs border-b border-purple-900/60 font-medium">
+              <EyeOff className="w-3.5 h-3.5 text-purple-400" />
+              <span>Incognito Mode: SearLok is not saving history or cookies for this tab.</span>
+            </div>
+          )}
 
-        {/* Live Web View */}
-        {activeTab?.viewMode === 'live' && (
-          <div
-            className="w-full h-full relative"
-            style={{ zoom: `${activeTab?.zoom || 100}%` }}
-          >
-            {isLoading && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/80 dark:bg-[#0B0D11]/80 backdrop-blur-xs z-10">
-                <div className="w-8 h-8 rounded-full border-2 border-red-600 border-t-transparent animate-spin mb-3" />
-                <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
-                  Loading {extractHostname(activeTab?.url || '')}...
-                </p>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-                  Protected by SearLok In-App Web Engine
-                </p>
-              </div>
-            )}
+          {/* Chrome Find-in-Page Floating Bar */}
+          {findBarOpen && (
+            <div className="absolute top-3 right-4 z-30 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-[#161A24] border border-zinc-200 dark:border-zinc-700 shadow-xl text-xs">
+              <Search className="w-3.5 h-3.5 text-zinc-400" />
+              <input
+                type="text"
+                value={findQuery}
+                onChange={(e) => {
+                  setFindQuery(e.target.value);
+                  if (activeTab?.viewMode !== 'reader') {
+                    handleUpdateActiveTab({ viewMode: 'reader' });
+                  }
+                }}
+                placeholder="Find in page..."
+                autoFocus
+                className="w-40 bg-transparent outline-none text-zinc-900 dark:text-zinc-100"
+              />
+              {findQuery.trim() && (
+                <span className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                  {findCount} hits
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setFindBarOpen(false)}
+                className="p-1 rounded text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
-            <iframe
-              key={`${activeTab?.id}-${reloadKey}`}
-              src={proxyViewUrl}
-              title={activeTab?.title || 'Web View'}
-              onLoad={() => setIsLoading(false)}
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups-to-escape-sandbox"
-              className="w-full h-full border-0 bg-white"
-            />
-          </div>
-        )}
-
-        {/* Clean Distraction-Free Reader Mode */}
-        {activeTab?.viewMode === 'reader' && (
-          <div className="w-full h-full overflow-y-auto px-4 sm:px-6 py-8">
-            <div className="max-w-3xl mx-auto bg-white dark:bg-[#14171F] rounded-3xl p-6 sm:p-10 shadow-xl border border-zinc-200/80 dark:border-zinc-800">
-              {readerLoading && (
-                <div className="py-20 flex flex-col items-center justify-center">
+          {/* Live Web View */}
+          {activeTab?.viewMode === 'live' && (
+            <div className="w-full h-full relative" style={{ zoom: `${activeTab?.zoom || 100}%` }}>
+              {isLoading && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/85 dark:bg-[#0B0D11]/85 backdrop-blur-xs z-10">
                   <div className="w-8 h-8 rounded-full border-2 border-red-600 border-t-transparent animate-spin mb-3" />
-                  <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                    Extracting clean reader mode...
+                  <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+                    Loading {extractHostname(activeTab?.url || '')}...
+                  </p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                    Protected by SearLok In-App Web Engine
                   </p>
                 </div>
               )}
 
-              {!readerLoading && readerCache[activeTab.url] && (
-                <article className="prose dark:prose-invert max-w-none">
-                  <header className="mb-8 pb-6 border-b border-zinc-200 dark:border-zinc-800">
-                    <span className="text-xs font-bold uppercase tracking-wider text-red-600 dark:text-red-400">
-                      {readerCache[activeTab.url].siteName}
-                    </span>
-                    <h1 className="mt-2 text-2xl sm:text-3xl font-extrabold text-zinc-900 dark:text-zinc-100 leading-tight">
-                      {readerCache[activeTab.url].title}
-                    </h1>
-                    <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400 font-medium">
-                      {readerCache[activeTab.url].author && (
-                        <span>By {readerCache[activeTab.url].author}</span>
-                      )}
-                      {readerCache[activeTab.url].publishedAt && (
-                        <span>{readerCache[activeTab.url].publishedAt}</span>
-                      )}
-                      <span>·</span>
-                      <span className="font-mono">{extractHostname(activeTab.url)}</span>
-                    </div>
-                  </header>
+              <iframe
+                key={`${activeTab?.id}-${reloadKey}`}
+                src={proxyViewUrl}
+                title={activeTab?.title || 'Web View'}
+                onLoad={() => setIsLoading(false)}
+                sandbox="allow-scripts allow-same-origin allow-forms allow-popups-to-escape-sandbox"
+                className="w-full h-full border-0 bg-white"
+              />
+            </div>
+          )}
 
-                  {readerCache[activeTab.url].heroImage && (
-                    <div className="mb-8 rounded-2xl overflow-hidden max-h-[420px]">
-                      <img
-                        src={readerCache[activeTab.url].heroImage}
-                        alt=""
-                        className="w-full h-full object-cover"
-                        onError={(e) => ((e.target as HTMLElement).style.display = 'none')}
-                      />
-                    </div>
-                  )}
-
-                  <div className="space-y-4 text-base sm:text-lg leading-relaxed text-zinc-800 dark:text-zinc-200">
-                    {readerCache[activeTab.url].paragraphs.map((p, idx) => (
-                      <p key={idx}>{p}</p>
-                    ))}
+          {/* Reader Mode View */}
+          {activeTab?.viewMode === 'reader' && (
+            <div className="w-full h-full overflow-y-auto px-4 sm:px-6 py-8 select-text">
+              <div className="max-w-3xl mx-auto bg-white dark:bg-[#14171F] rounded-3xl p-6 sm:p-10 shadow-xl border border-zinc-200/80 dark:border-zinc-800">
+                {readerLoading && (
+                  <div className="py-20 flex flex-col items-center justify-center">
+                    <div className="w-8 h-8 rounded-full border-2 border-red-600 border-t-transparent animate-spin mb-3" />
+                    <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                      Extracting clean reader mode...
+                    </p>
                   </div>
-                </article>
+                )}
+
+                {!readerLoading && activeReaderData && (
+                  <article className="prose dark:prose-invert max-w-none">
+                    <header className="mb-8 pb-6 border-b border-zinc-200 dark:border-zinc-800">
+                      <span className="text-xs font-bold uppercase tracking-wider text-red-600 dark:text-red-400">
+                        {activeReaderData.siteName}
+                      </span>
+                      <h1 className="mt-2 text-2xl sm:text-3xl font-extrabold text-zinc-900 dark:text-zinc-100 leading-tight">
+                        {activeReaderData.title}
+                      </h1>
+                      <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400 font-medium">
+                        {activeReaderData.author && <span>By {activeReaderData.author}</span>}
+                        {activeReaderData.publishedAt && <span>{activeReaderData.publishedAt}</span>}
+                        <span>·</span>
+                        <span className="font-mono">{extractHostname(activeTab.url)}</span>
+                      </div>
+                    </header>
+
+                    {activeReaderData.heroImage && (
+                      <div className="mb-8 rounded-2xl overflow-hidden max-h-[420px]">
+                        <img
+                          src={activeReaderData.heroImage}
+                          alt=""
+                          className="w-full h-full object-cover"
+                          onError={(e) => ((e.target as HTMLElement).style.display = 'none')}
+                        />
+                      </div>
+                    )}
+
+                    <div className="space-y-4 text-base sm:text-lg leading-relaxed text-zinc-800 dark:text-zinc-200">
+                      {activeReaderData.paragraphs.map((p, idx) => (
+                        <p key={idx}>
+                          <HighlightMatches text={p} query={findQuery} />
+                        </p>
+                      ))}
+                    </div>
+                  </article>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Edge-Style AI Copilot Side Drawer */}
+        {copilotOpen && (
+          <aside className="w-full sm:w-88 border-l border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#14171F] flex flex-col shrink-0 z-20 select-text">
+            <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-red-600 dark:text-red-400">
+                <Sparkles className="w-4 h-4" />
+                <span>SearLok Copilot</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCopilotOpen(false)}
+                className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs sm:text-sm">
+              <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/80 dark:border-zinc-700/60 space-y-2">
+                <p className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                  {activeTab?.title}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleAskCopilot('Summarize this page')}
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#1A1F2B] border border-zinc-200 dark:border-zinc-700 text-xs font-medium hover:border-red-600 cursor-pointer"
+                  >
+                    Summarize page
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleAskCopilot('What are the key takeaways?')}
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#1A1F2B] border border-zinc-200 dark:border-zinc-700 text-xs font-medium hover:border-red-600 cursor-pointer"
+                  >
+                    Key takeaways
+                  </button>
+                </div>
+              </div>
+
+              {copilotMessages.map((m) => (
+                <div
+                  key={m.id}
+                  className={`p-3 rounded-xl leading-relaxed ${
+                    m.role === 'user'
+                      ? 'bg-red-600 text-white ml-6 font-medium'
+                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 mr-4'
+                  }`}
+                >
+                  {m.text}
+                </div>
+              ))}
+
+              {copilotLoading && (
+                <div className="p-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-500 text-xs">
+                  Analyzing current page...
+                </div>
               )}
             </div>
-          </div>
+
+            <form
+              onSubmit={(e: FormEvent) => {
+                e.preventDefault();
+                void handleAskCopilot(copilotInput);
+              }}
+              className="p-3 border-t border-zinc-200 dark:border-zinc-800 flex items-center gap-2"
+            >
+              <input
+                type="text"
+                value={copilotInput}
+                onChange={(e) => setCopilotInput(e.target.value)}
+                placeholder="Ask about this page..."
+                className="flex-1 h-9 px-3 rounded-xl bg-zinc-100 dark:bg-[#0B0D11] border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-red-600"
+              />
+              <button
+                type="submit"
+                disabled={!copilotInput.trim() || copilotLoading}
+                className="h-9 px-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            </form>
+          </aside>
         )}
       </div>
 
-      {/* ------------------------------------------------------------------ */}
-      {/* MODAL 1: Site Information & Security Dialog                        */}
-      {/* ------------------------------------------------------------------ */}
+      {/* Site Security Dialog */}
       {securityModalOpen && (
         <div
           className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
           onClick={() => setSecurityModalOpen(false)}
         >
           <div
-            className="w-full max-w-md bg-white dark:bg-[#161A24] rounded-2xl p-6 shadow-2xl border border-zinc-200 dark:border-zinc-700 animate-in fade-in zoom-in-95 duration-150"
+            className="w-full max-w-md bg-white dark:bg-[#161A24] rounded-2xl p-6 shadow-2xl border border-zinc-200 dark:border-zinc-700"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-4 border-b border-zinc-200 dark:border-zinc-800">
@@ -910,8 +1275,8 @@ export function InAppBrowser({
 
             <div className="mt-4 space-y-4 text-xs sm:text-sm text-zinc-700 dark:text-zinc-300">
               <p>
-                Your information (passwords, payment details, or personal data) is protected by
-                TLS 1.3 encryption when communicated to this website.
+                Your information is protected by TLS 1.3 encryption when communicated to this
+                website inside SearLok Browser.
               </p>
 
               <div className="rounded-xl bg-zinc-50 dark:bg-zinc-800/60 p-3.5 space-y-2 border border-zinc-200/80 dark:border-zinc-700/60">
@@ -927,13 +1292,13 @@ export function InAppBrowser({
                   <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                     Third-Party Cookies
                   </span>
-                  <span className="text-zinc-500">0 allowed (Blocked)</span>
+                  <span className="text-zinc-500">Blocked</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                    Location &amp; Sensor Access
+                    Location &amp; Sensors
                   </span>
-                  <span className="text-zinc-500">Blocked</span>
+                  <span className="text-zinc-500">Protected</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-zinc-900 dark:text-zinc-100">
@@ -959,16 +1324,14 @@ export function InAppBrowser({
         </div>
       )}
 
-      {/* ------------------------------------------------------------------ */}
-      {/* MODAL 2: Downloads & Installed Apps Manager                        */}
-      {/* ------------------------------------------------------------------ */}
+      {/* Downloads & Installed Apps Manager */}
       {downloadsModalOpen && (
         <div
           className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
           onClick={() => setDownloadsModalOpen(false)}
         >
           <div
-            className="w-full max-w-lg bg-white dark:bg-[#161A24] rounded-2xl p-6 shadow-2xl border border-zinc-200 dark:border-zinc-700 animate-in fade-in zoom-in-95 duration-150"
+            className="w-full max-w-lg bg-white dark:bg-[#161A24] rounded-2xl p-6 shadow-2xl border border-zinc-200 dark:border-zinc-700"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-4 border-b border-zinc-200 dark:border-zinc-800">

@@ -5,9 +5,10 @@ import { HomePage } from './components/HomePage';
 import { ResultsPage } from './components/ResultsPage';
 import { SettingsPage, type SettingsTab } from './components/SettingsPage';
 import { usePreferences } from './hooks/usePreferences';
+import { runClientLiveSearch } from './services/clientSearchFallback';
 import type { SearchCategory, SearchResponse } from './types/search';
 
-const VALID_CATEGORIES = new Set<SearchCategory>(['all', 'web', 'images', 'videos', 'news']);
+const VALID_CATEGORIES = new Set<SearchCategory>(['all', 'ai', 'web', 'images', 'videos', 'news']);
 
 interface UrlState {
   view: AppView;
@@ -126,36 +127,42 @@ export default function App() {
         const res = await fetch(`/api/search?${params.toString()}`, {
           signal: controller.signal,
         });
+        const contentType = res.headers.get('content-type') || '';
         const rawText = await res.text();
+
         let payload: (SearchResponse & { error?: string }) | null = null;
-        try {
-          payload = JSON.parse(rawText);
-        } catch {
-          // If response was not valid JSON, create a clean empty response
-          payload = {
-            query: cleaned,
-            category,
-            page: targetPage,
-            perPage,
-            hasMore: false,
-            totalReturned: 0,
-            provider: 'searlok-fallback',
-            results: [],
-          };
+        if (res.ok && contentType.includes('application/json')) {
+          try {
+            payload = JSON.parse(rawText);
+          } catch {
+            payload = null;
+          }
         }
 
-        if (payload) {
+        // If backend returned HTML, HTTP error, invalid JSON, or zero results, seamlessly run client live search!
+        if (!payload || !Array.isArray(payload.results) || payload.results.length === 0) {
+          payload = await runClientLiveSearch(cleaned, category, perPage);
+        }
+
+        if (!controller.signal.aborted && payload) {
           setData(payload);
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
         }
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to complete your search right now. Please try again.'
-        );
+        // Network error fallback: still deliver live client search results instead of showing an error or "No results found"
+        try {
+          const perPage =
+            category === 'images' ? 20 : category === 'videos' ? 12 : preferences.resultsPerPage;
+          const fallbackPayload = await runClientLiveSearch(cleaned, category, perPage);
+          if (!controller.signal.aborted) {
+            setData(fallbackPayload);
+            setError(null);
+          }
+        } catch {
+          setError('Unable to complete your search right now. Please try again.');
+        }
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);

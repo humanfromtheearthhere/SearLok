@@ -1,6 +1,9 @@
+import { useState } from 'react';
+import { BookOpen, Code2, Globe, Newspaper, Sparkles, Youtube } from 'lucide-react';
 import type { LocalAccount, SearchCategory, SearchPreferences } from '../types/search';
 import { BrandLogo } from './BrandLogo';
 import { Header } from './Header';
+import { InAppBrowser } from './InAppBrowser';
 import { SearchBar } from './SearchBar';
 import type { SettingsTab } from './SettingsPage';
 
@@ -19,6 +22,34 @@ interface HomePageProps {
   onOpenAccount: () => void;
 }
 
+const QUICK_SITES = [
+  {
+    name: 'Wikipedia',
+    url: 'https://en.wikipedia.org/wiki/Main_Page',
+    icon: BookOpen,
+  },
+  {
+    name: 'YouTube',
+    url: 'https://www.youtube.com',
+    icon: Youtube,
+  },
+  {
+    name: 'GitHub',
+    url: 'https://github.com/explore',
+    icon: Code2,
+  },
+  {
+    name: 'AP News',
+    url: 'https://apnews.com',
+    icon: Newspaper,
+  },
+  {
+    name: 'arXiv',
+    url: 'https://arxiv.org',
+    icon: Globe,
+  },
+];
+
 export function HomePage({
   query,
   activeCategory,
@@ -33,6 +64,8 @@ export function HomePage({
   onOpenSettings,
   onOpenAccount,
 }: HomePageProps) {
+  const [quickSite, setQuickSite] = useState<{ url: string; title: string } | null>(null);
+
   return (
     <div className="relative min-h-screen flex flex-col overflow-x-hidden">
       {/* Background wallpaper fixed to viewport */}
@@ -41,6 +74,7 @@ export function HomePage({
           src="/assets/brand/searlok-wallpaper.jpg"
           alt=""
           aria-hidden="true"
+          fetchPriority="high"
           className="w-full h-full object-cover opacity-90 scale-102"
         />
         <div
@@ -64,11 +98,11 @@ export function HomePage({
         onOpenAccount={onOpenAccount}
       />
 
-      {/* Centered Hero Stage (Logo with NO white box or overlay + SearchBar) */}
+      {/* Centered Hero Stage (Pure Transparent Logo + SearchBar + Quick Access) */}
       <main className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-12 sm:py-16">
         <div className="w-full max-w-2xl flex flex-col items-center">
-          {/* Middle Logo: Pure transparent presentation */}
-          <div className="mb-8 sm:mb-10 drop-shadow-lg select-none">
+          {/* Middle Logo: Pure transparent presentation with zero white box/halo */}
+          <div className="mb-8 sm:mb-10 select-none">
             <BrandLogo isDark={isDark} size="lg" />
           </div>
 
@@ -77,6 +111,7 @@ export function HomePage({
             value={query}
             onChange={onQueryChange}
             onSubmit={(submitted) => onSearch(submitted, activeCategory)}
+            onAiSearch={(submitted) => onSearch(submitted, 'ai')}
             variant="hero"
             showSuggestions={preferences.showSuggestions}
             language={preferences.language}
@@ -85,6 +120,41 @@ export function HomePage({
             onRemoveHistory={onRemoveHistory}
             autoFocus
           />
+
+          {/* Edge/Chrome-style Quick Access Launchers (Always open inside SearLok In-App Browser) */}
+          <div className="mt-8 w-full flex flex-wrap items-center justify-center gap-3 sm:gap-4">
+            {QUICK_SITES.map((site) => {
+              const Icon = site.icon;
+              return (
+                <button
+                  key={site.name}
+                  type="button"
+                  onClick={() => setQuickSite({ url: site.url, title: site.name })}
+                  className="group flex flex-col items-center gap-1.5 w-16 sm:w-18 py-2 rounded-xl bg-white/80 dark:bg-[#14171F]/80 hover:bg-white dark:hover:bg-[#1A1F2B] border border-zinc-200/70 dark:border-zinc-700/70 backdrop-blur-md transition-all shadow-xs hover:shadow-md cursor-pointer"
+                >
+                  <span className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-700 dark:text-zinc-200 group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors">
+                    <Icon className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <span className="text-[11px] font-medium text-zinc-800 dark:text-zinc-200 truncate max-w-[60px]">
+                    {site.name}
+                  </span>
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => onSearch('Top global technology and science breakthroughs', 'ai')}
+              className="group flex flex-col items-center gap-1.5 w-16 sm:w-18 py-2 rounded-xl bg-white/80 dark:bg-[#14171F]/80 hover:bg-white dark:hover:bg-[#1A1F2B] border border-zinc-200/70 dark:border-zinc-700/70 backdrop-blur-md transition-all shadow-xs hover:shadow-md cursor-pointer"
+            >
+              <span className="w-8 h-8 rounded-lg bg-red-600/10 dark:bg-red-500/15 flex items-center justify-center text-red-600 dark:text-red-400 transition-colors">
+                <Sparkles className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <span className="text-[11px] font-medium text-zinc-800 dark:text-zinc-200 truncate max-w-[60px]">
+                AI Brief
+              </span>
+            </button>
+          </div>
         </div>
       </main>
 
@@ -94,7 +164,7 @@ export function HomePage({
           <div className="flex items-center gap-2">
             <span className="font-semibold text-zinc-900 dark:text-zinc-100">SearLok</span>
             <span aria-hidden="true">·</span>
-            <span>Web Search Engine</span>
+            <span>Web Search &amp; AI Browser</span>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-5">
@@ -129,6 +199,15 @@ export function HomePage({
           </div>
         </div>
       </footer>
+
+      {quickSite && (
+        <InAppBrowser
+          initialUrl={quickSite.url}
+          initialTitle={quickSite.title}
+          isDark={isDark}
+          onClose={() => setQuickSite(null)}
+        />
+      )}
     </div>
   );
 }
